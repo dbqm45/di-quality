@@ -223,3 +223,51 @@ export function parseUpload(body: unknown): Upload {
     criteria: [...unique.values()],
   };
 }
+
+/** One test case of a run as its page shows it; read from the stored results.json. */
+export interface CaseRow {
+  id: string;
+  name: string;
+  status: string;
+  durationMs: number | null;
+  failure: { classification: string; message: string } | null;
+}
+
+export interface RunDetails {
+  cases: CaseRow[];
+  /** The run's own failure (setup, environment), when it has one. */
+  failure: { classification: string; message: string } | null;
+  tags: string[];
+  mocked: string[];
+}
+
+const MAX_SHOWN_MESSAGE = 2000;
+const shortText = (v: unknown, max: number): string | null => (typeof v === 'string' && v ? (v.length > max ? `${v.slice(0, max)}…` : v) : null);
+const failureOf = (v: unknown) => {
+  if (!isObject(v)) return null;
+  const message = shortText(v.message, MAX_SHOWN_MESSAGE);
+  return message ? { classification: shortText(v.classification, 40) ?? 'unknown', message } : null;
+};
+
+/**
+ * What a run's page shows of its results.json. The file was checked when it came (parseUpload) for the fields kept in
+ * the database; the rest is read here defensively: a field of another shape is left out, never trusted.
+ */
+export function runDetails(resultsJson: Buffer | null): RunDetails {
+  let results: unknown = null;
+  try {
+    results = resultsJson ? JSON.parse(resultsJson.toString('utf8')) : null;
+  } catch {
+    results = null;
+  }
+  if (!isObject(results)) return { cases: [], failure: null, tags: [], mocked: [] };
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 100) : []);
+  const cases = (Array.isArray(results.results) ? results.results : []).filter(isObject).map((c): CaseRow => ({
+    id: shortText(c.test_case_id, 200) ?? '—',
+    name: shortText(c.name, 300) ?? shortText(c.test_case_id, 200) ?? '—',
+    status: shortText(c.status, 20) ?? 'unknown',
+    durationMs: typeof c.duration_ms === 'number' && Number.isFinite(c.duration_ms) && c.duration_ms >= 0 ? c.duration_ms : null,
+    failure: failureOf(c.failure),
+  }));
+  return { cases, failure: failureOf(results.failure), tags: strings(results.tags), mocked: strings(results.mocked) };
+}

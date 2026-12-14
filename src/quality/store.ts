@@ -44,6 +44,13 @@ export interface TokenGrant {
   project: { id: number; organization: string; slug: string };
 }
 
+/** A stored run: what the database keeps of it, and when it came. */
+export interface Run extends ExecutionRecord {
+  uploadedAt: Date;
+}
+
+export type RunFileName = 'results.json' | 'report.html' | 'junit.xml';
+
 export class ConflictError extends Error {}
 
 export interface QualityStore {
@@ -62,6 +69,13 @@ export interface QualityStore {
   /** Stores a run (replacing one with the same id); true when it is new. */
   saveExecution(grant: TokenGrant, record: ExecutionRecord, files: { name: string; bytes: Buffer }[], criteria: CriterionResult[], now: Date): Promise<boolean>;
   events(projectId: number, limit: number): Promise<ProjectEvent[]>;
+  /** A project's runs, the newest finished first; `environment` narrows them. */
+  runs(projectId: number, query: { environment?: string; offset: number; limit: number }): Promise<Run[]>;
+  /** The environments the project's stored runs ran in, sorted. */
+  environments(projectId: number): Promise<string[]>;
+  run(projectId: number, id: string): Promise<Run | null>;
+  runFile(projectId: number, id: string, name: RunFileName): Promise<Buffer | null>;
+  runCriteria(projectId: number, id: string): Promise<CriterionResult[]>;
   /** Removes runs uploaded before `before`, except each project and environment's newest; gives how many went. */
   removeOldExecutions(before: Date): Promise<number>;
 }
@@ -77,6 +91,16 @@ interface MemoryExecution {
   tokenId: number;
   uploadedAt: Date;
 }
+
+const asRun = (e: MemoryExecution): Run => ({ ...e.record, uploadedAt: e.uploadedAt });
+/** The order of a project's runs: finished latest first (else uploaded), then by id. */
+const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const newestFirst = (a: MemoryExecution, b: MemoryExecution) =>
+  (b.record.finishedAt ?? b.uploadedAt).getTime() - (a.record.finishedAt ?? a.uploadedAt).getTime() || byCode(b.record.id, a.record.id);
+const criterionNumber = (c: string) => Number(/(\d+)$/.exec(c)?.[1] ?? 0);
+/** Story, then the criterion's number (AC-2 before AC-10), then test case; text compared by code point, as COLLATE "C". */
+const byCriterion = (a: CriterionResult, b: CriterionResult) =>
+  byCode(a.storyKey, b.storyKey) || criterionNumber(a.criterion) - criterionNumber(b.criterion) || byCode(a.testCase, b.testCase);
 
 export function memoryQualityStore() {
   let seq = 0;
@@ -148,6 +172,28 @@ export function memoryQualityStore() {
     async events(projectId, limit) {
       return events.filter((e) => e.projectId === projectId).reverse().slice(0, limit).map(({ projectId: _p, ...e }) => e);
     },
+    async runs(projectId, query) {
+      return executions
+        .filter((e) => e.projectId === projectId && (!query.environment || e.record.environment === query.environment))
+        .sort(newestFirst)
+        .slice(query.offset, query.offset + query.limit)
+        .map(asRun);
+    },
+    async environments(projectId) {
+      return [...new Set(executions.filter((e) => e.projectId === projectId).map((e) => e.record.environment))].sort();
+    },
+    async run(projectId, id) {
+      const e = executions.find((x) => x.projectId === projectId && x.record.id === id);
+      return e ? asRun(e) : null;
+    },
+    async runFile(projectId, id, name) {
+      const e = executions.find((x) => x.projectId === projectId && x.record.id === id);
+      return e?.files.find((f) => f.name === name)?.bytes ?? null;
+    },
+    async runCriteria(projectId, id) {
+      const e = executions.find((x) => x.projectId === projectId && x.record.id === id);
+      return e ? [...e.criteria].sort(byCriterion) : [];
+    },
     async removeOldExecutions(before) {
       const newest = new Map<string, MemoryExecution>();
       for (const e of executions) {
@@ -200,6 +246,38 @@ interface TokenRow {
   last_used_at: Date | null;
   revoked_at: Date | null;
 }
+
+interface RunRow {
+  id: string;
+  status: string;
+  environment: string;
+  scenario: string | null;
+  started_at: Date | null;
+  finished_at: Date | null;
+  duration_ms: string | null;
+  total: number;
+  passed: number;
+  failed: number;
+  errored: number;
+  skipped: number;
+  fingerprint: string | null;
+  repo: string | null;
+  commit: string | null;
+  change: string | null;
+  items: string[];
+  started_by: string | null;
+  uploaded_at: Date;
+}
+
+const RUN_COLUMNS = `id, status, environment, scenario, started_at, finished_at, duration_ms, total, passed, failed, errored, skipped,
+  fingerprint, repo, commit, change, items, started_by, uploaded_at`;
+
+const run = (r: RunRow): Run => ({
+  id: r.id, status: r.status, environment: r.environment, scenario: r.scenario, startedAt: r.started_at, finishedAt: r.finished_at,
+  durationMs: r.duration_ms === null ? null : Number(r.duration_ms),
+  counts: { total: r.total, passed: r.passed, failed: r.failed, errored: r.errored, skipped: r.skipped },
+  fingerprint: r.fingerprint, repo: r.repo, commit: r.commit, change: r.change, items: r.items, startedBy: r.started_by, uploadedAt: r.uploaded_at,
+});
 
 const token = (r: TokenRow): UploadToken => ({
   id: Number(r.id), label: r.label, createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, lastUsedAt: r.last_used_at, revokedAt: r.revoked_at,
@@ -328,6 +406,34 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
         [projectId, limit],
       );
       return rows;
+    },
+    async runs(projectId, query) {
+      const { rows } = await pool.query<RunRow>(
+        `SELECT ${RUN_COLUMNS} FROM executions WHERE project_id = $1 AND ($2::text IS NULL OR environment = $2)
+         ORDER BY coalesce(finished_at, uploaded_at) DESC, id COLLATE "C" DESC OFFSET $3 LIMIT $4`,
+        [projectId, query.environment ?? null, query.offset, query.limit],
+      );
+      return rows.map(run);
+    },
+    async environments(projectId) {
+      const { rows } = await pool.query<{ environment: string }>('SELECT environment FROM executions WHERE project_id = $1 GROUP BY environment ORDER BY environment COLLATE "C"', [projectId]);
+      return rows.map((r) => r.environment);
+    },
+    async run(projectId, id) {
+      const { rows } = await pool.query<RunRow>(`SELECT ${RUN_COLUMNS} FROM executions WHERE project_id = $1 AND id = $2`, [projectId, id]);
+      return rows[0] ? run(rows[0]) : null;
+    },
+    async runFile(projectId, id, name) {
+      const { rows } = await pool.query<{ bytes: Buffer }>('SELECT bytes FROM execution_files WHERE project_id = $1 AND execution_id = $2 AND name = $3', [projectId, id, name]);
+      return rows[0]?.bytes ?? null;
+    },
+    async runCriteria(projectId, id) {
+      const { rows } = await pool.query<{ story_key: string; criterion: string; test_case: string; status: string }>(
+        `SELECT story_key, criterion, test_case, status FROM criterion_results WHERE project_id = $1 AND execution_id = $2
+         ORDER BY story_key COLLATE "C", coalesce((substring(criterion from '[0-9]+$'))::int, 0), test_case COLLATE "C"`,
+        [projectId, id],
+      );
+      return rows.map((r) => ({ storyKey: r.story_key, criterion: r.criterion, testCase: r.test_case, status: r.status }));
     },
     async removeOldExecutions(before) {
       return inTransaction(pool, async (c) => {

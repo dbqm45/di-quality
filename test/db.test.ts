@@ -66,14 +66,37 @@ async function storeRules(store: QualityStore, count: (table: string) => Promise
   };
   assert.equal(await save({ id: 'old-qa' }, t0), true);
   assert.equal(await save({ id: 'old-qa', status: 'passed' }, t0), false, 'sent again: replaced');
-  await save({ id: 'old-qa-2' }, new Date(t0.getTime() + 1000));
+  await save({ id: 'old-qa-2', finished: '2026-12-14T11:00:00Z' }, new Date(t0.getTime() + 1000));
   await save({ id: 'only-prod', environment: 'prod' }, t0);
-  await save({ id: 'new-qa' }, new Date(t0.getTime() + 100 * DAY));
+  await save({ id: 'new-qa', finished: '2026-12-15T09:00:00Z', tags: ['PAY-124:AC-10', 'PAY-124:AC-2'] }, new Date(t0.getTime() + 100 * DAY));
   const listed = await store.projects('acme');
   assert.equal(listed[0]!.executions, 4);
   assert.deepEqual(listed[0]!.lastUploadAt, new Date(t0.getTime() + 100 * DAY));
   assert.equal(await count('execution_files'), 12);
-  assert.equal(await count('criterion_results'), 8);
+  assert.equal(await count('criterion_results'), 10);
+
+  // Runs: the latest finished first, a tie by id; narrowed to an environment, in pages; one run, its files, its criteria.
+  const ids = async (q: { environment?: string; offset?: number; limit?: number } = {}) =>
+    (await store.runs(p.id, { offset: 0, limit: 50, ...q })).map((r) => r.id);
+  assert.deepEqual(await ids(), ['new-qa', 'old-qa-2', 'only-prod', 'old-qa']);
+  assert.deepEqual(await ids({ environment: 'qa' }), ['new-qa', 'old-qa-2', 'old-qa']);
+  assert.deepEqual(await ids({ environment: 'qa', offset: 1, limit: 1 }), ['old-qa-2']);
+  assert.deepEqual(await ids({ environment: 'stage' }), []);
+  assert.deepEqual(await store.environments(p.id), ['prod', 'qa']);
+  const one = (await store.run(p.id, 'old-qa'))!;
+  assert.equal(one.status, 'passed', 'the replacing copy');
+  assert.equal(one.scenario, 'Successful login');
+  assert.deepEqual(one.uploadedAt, t0);
+  const globex = (await store.project('globex', 'shop'))!;
+  assert.equal(await store.run(globex.id, 'old-qa'), null, "another project's id is not this run");
+  assert.equal(await store.run(p.id, 'nope'), null);
+  assert.match(String(await store.runFile(p.id, 'new-qa', 'report.html')), /<h1>Report<\/h1>/);
+  assert.equal(String(await store.runFile(p.id, 'new-qa', 'junit.xml')), '<testsuites/>');
+  assert.equal(await store.runFile(globex.id, 'new-qa', 'report.html'), null);
+  assert.deepEqual((await store.runCriteria(p.id, 'new-qa')).map((c) => `${c.criterion} ${c.testCase} ${c.status}`), [
+    'AC-2 login.ok passed', 'AC-2 login.wrong-password failed', 'AC-10 login.ok passed', 'AC-10 login.wrong-password failed',
+  ]);
+  assert.deepEqual(await store.runCriteria(globex.id, 'new-qa'), []);
   assert.ok((await store.tokens(p.id)).find((t) => t.label === 'CI 1')!.lastUsedAt);
 
   // 90 days after the last run: the two old qa runs go; the newest qa run and prod's only run stay, however old.

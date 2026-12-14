@@ -1,6 +1,7 @@
 import { ICON_SHAPES, STYLESHEET, markOf } from './assets.ts';
 import { DEFAULT_TOKEN_DAYS, MAX_ACTIVE_TOKENS, MAX_PROJECT_NAME, MAX_TOKEN_LABEL, TOKEN_DAYS } from '../quality/model.ts';
-import type { Project, ProjectEvent, UploadToken } from '../quality/store.ts';
+import type { CaseRow, CriterionResult, RunDetails } from '../quality/model.ts';
+import type { Project, ProjectEvent, Run, UploadToken } from '../quality/store.ts';
 import type { Session } from './sessions.ts';
 import type { SuiteAppsList } from './suite-apps.ts';
 
@@ -179,6 +180,76 @@ export function tokenState(t: UploadToken, now: Date): string {
   return pill('ok', 'Working');
 }
 
+/** A run's or a test case's outcome as a pill. */
+export function outcome(status: string): string {
+  switch (status) {
+    case 'passed': return pill('ok', 'Passed');
+    case 'failed': return pill('problem', 'Failed');
+    case 'error': return pill('problem', 'Error');
+    case 'cancelled': return pill('neutral', 'Cancelled');
+    default: return pill('neutral', status);
+  }
+}
+
+/** A duration as people read it: "850 ms", "42 s", "3 min 5 s", "1 h 2 min". */
+export function duration(ms: number | null): string {
+  if (ms === null) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ''}`;
+}
+
+/** "3 passed · 1 failed" from a run's counts, only the parts that are not zero. */
+export function countsText(c: Run['counts']): string {
+  const parts = [[c.passed, 'passed'], [c.failed, 'failed'], [c.errored, 'error'], [c.skipped, 'skipped']] as const;
+  const shown = parts.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
+  return shown.length ? shown.join(' · ') : `${c.total} test cases`;
+}
+
+/** What the project page lists of its runs: one page of them, and the environment filter. */
+export interface RunsList {
+  runs: Run[];
+  environments: string[];
+  environment?: string;
+  page: number;
+  hasMore: boolean;
+}
+
+export const RUNS_PER_PAGE = 50;
+
+const runsQuery = (environment: string | undefined, page: number) => {
+  const q = new URLSearchParams();
+  if (environment) q.set('env', environment);
+  if (page > 1) q.set('page', String(page));
+  const text = q.toString();
+  return text ? `?${text}` : '';
+};
+
+function runsSection(base: string, list: RunsList): string {
+  const filter = list.environments.length > 1 || list.environment
+    ? `<form method="get" action="${base}" class="dq-form dq-row dq-filter"><div class="dis-field"><label class="dis-label" for="env">Environment</label><select class="dis-input" id="env" name="env"><option value="">All</option>${
+      list.environments.map((e) => `<option value="${escape(e)}"${e === list.environment ? ' selected' : ''}>${escape(e)}</option>`).join('')}</select></div>
+<div class="dis-field dq-row__end"><button type="submit" class="dis-btn">Show</button></div></form>`
+    : '';
+  const rows = list.runs.map((r) => {
+    const what = [r.repo && r.commit ? `<span class="dis-mono">${escape(r.repo)}@${escape(r.commit.slice(0, 12))}</span>` : '', r.change ? `<span class="dis-mono">${escape(r.change)}</span>` : '']
+      .filter(Boolean).join('<br>');
+    return `<tr><td>${outcome(r.status)}</td><td><a href="${base}/e/${encodeURIComponent(r.id)}">${escape(r.scenario ?? r.id)}</a><br><span class="dis-muted dis-mono dq-small">${escape(r.id)}</span></td>
+<td>${escape(r.environment)}</td><td>${escape(countsText(r.counts))}</td><td>${what || '—'}</td><td>${escape(r.startedBy ?? '—')}</td><td>${escape(when(r.finishedAt))}<br><span class="dis-muted dq-small">${escape(duration(r.durationMs))}</span></td></tr>`;
+  }).join('');
+  const table = list.runs.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Runs"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Scenario</th><th scope="col">Environment</th><th scope="col">Test cases</th><th scope="col">Commit and change</th><th scope="col">Started by</th><th scope="col">Finished</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p class="dis-muted">${list.environment ? `No runs in ${escape(list.environment)}${list.page > 1 ? ' on this page' : ''}.` : list.page > 1 ? 'No runs on this page.' : 'No runs yet: they appear here once qa test sends them (see How runs get here).'}</p>`;
+  const nav = list.page > 1 || list.hasMore
+    ? `<nav class="dq-pager" aria-label="Pages of runs">${list.page > 1 ? `<a class="dis-btn dis-btn--sm" href="${base}${runsQuery(list.environment, list.page - 1)}">Newer runs</a>` : ''}${
+      list.hasMore ? `<a class="dis-btn dis-btn--sm" href="${base}${runsQuery(list.environment, list.page + 1)}">Older runs</a>` : ''}</nav>`
+    : '';
+  return `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Runs</h2><span class="dis-muted">newest first${list.page > 1 ? `, page ${list.page}` : ''}</span></div>
+<div class="dis-card dis-card--pad-lg">${filter}${table}${nav}</div></section>`;
+}
+
 export interface ProjectView {
   org: string;
   csrf: string;
@@ -190,6 +261,7 @@ export interface ProjectView {
   /** The service's address, for QA_QUALITY_URL. */
   publicUrl: string;
   retentionDays: number;
+  runs: RunsList;
   /** A token just created: shown here once and never again. */
   created?: { value: string; label: string; expiresAt: Date };
   problem?: string;
@@ -242,15 +314,75 @@ ${problemBanner(v.problem)}${created}
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Last run received</span><span class="dis-stat__value dq-stat-text">${v.project.lastUploadAt ? escape(day(v.project.lastUploadAt)) : 'None yet'}</span><span class="dis-stat__note">${v.project.lastUploadAt ? escape(when(v.project.lastUploadAt)) : 'set up a token below'}</span></div></section>
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Working upload tokens</span><span class="dis-stat__value">${working}</span><span class="dis-stat__note">of at most ${MAX_ACTIVE_TOKENS}</span></div></section>
 </div>
+${runsSection(base, v.runs)}
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Upload tokens</h2><span class="dis-muted">for QA_QUALITY_TOKEN</span></div>
 <div class="dis-card dis-card--pad-lg">${tokenTable}${tokenForm}</div></section>
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">How runs get here</h2></div>
 <div class="dis-card dis-card--pad-lg dq-empty"><ol><li>Set <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and <code>QA_QUALITY_TOKEN</code> (an upload token of this project) where <code>qa test</code> runs.</li>
 <li>Each finished run then sends its results, its report and its JUnit file here; <code>--no-upload</code> skips one run, <code>qa execution upload &lt;id&gt;</code> sends one again.</li>
-<li>The list of runs and each run's report come in the next version of DI Quality; for now this page counts them.</li></ol></div></section>
+<li>Each run's page shows its test cases, the acceptance criteria they cover and its report.</li></ol></div></section>
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Activity</h2><span class="dis-muted">latest 20</span></div>
 <div class="dis-card dis-card--pad-lg">${activity}</div></section>
 ${remove}`;
+}
+
+export interface RunView {
+  org: string;
+  project: Project;
+  run: Run;
+  details: RunDetails;
+  criteria: CriterionResult[];
+  files: { junit: boolean; report: boolean };
+}
+
+const caseRow = (c: CaseRow) => `<tr><td>${outcome(c.status)}</td><td>${escape(c.name)}<br><span class="dis-muted dis-mono dq-small">${escape(c.id)}</span>${
+  c.failure ? `<div class="dq-failure"><span class="dis-mono dq-small">${escape(c.failure.classification)}</span> ${escape(c.failure.message)}</div>` : ''}</td><td>${escape(duration(c.durationMs))}</td></tr>`;
+
+/** One run: what was tested, its test cases with their failures, the acceptance criteria they cover, its files. */
+export function runBody(v: RunView): string {
+  const base = `/o/${escape(v.org)}/p/${escape(v.project.slug)}`;
+  const runBase = `${base}/e/${encodeURIComponent(v.run.id)}`;
+  const r = v.run;
+  const facts: [string, string][] = [
+    ['Environment', escape(r.environment)],
+    ['Started', escape(when(r.startedAt))],
+    ['Finished', escape(when(r.finishedAt))],
+    ['Duration', escape(duration(r.durationMs))],
+    ['Repository and commit', r.repo && r.commit ? `<span class="dis-mono">${escape(r.repo)}@${escape(r.commit)}</span>` : '—'],
+    ['Change', r.change ? `<span class="dis-mono">${escape(r.change)}</span>` : '—'],
+    ['Items', r.items.length ? r.items.map((i) => `<span class="dis-mono">${escape(i)}</span>`).join(', ') : '—'],
+    ['Started by', escape(r.startedBy ?? '—')],
+    ['Received', escape(when(r.uploadedAt))],
+    ['Fingerprint', r.fingerprint ? `<span class="dis-mono dq-break">${escape(r.fingerprint)}</span>` : '—'],
+  ];
+  if (v.details.mocked.length) facts.push(['Answered from mocks', v.details.mocked.map((m) => `<span class="dis-mono">${escape(m)}</span>`).join(', ')]);
+  const runFailure = v.details.failure
+    ? `<div class="dis-banner dis-banner--problem" role="status"><span class="dis-attn__icon dis-attn__icon--problem">${svg(ICONS.problem)}</span><div class="dis-banner__text"><div class="dis-banner__title">The run itself failed (${escape(v.details.failure.classification)})</div><div>${escape(v.details.failure.message)}</div></div></div>`
+    : '';
+  const cases = v.details.cases.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Test cases"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Test case</th><th scope="col">Duration</th></tr></thead><tbody>${v.details.cases.map(caseRow).join('')}</tbody></table></div>`
+    : '<p class="dis-muted">The run has no test cases.</p>';
+  const criteria = v.criteria.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Acceptance criteria"><table class="dis-table"><thead><tr><th scope="col">Story</th><th scope="col">Criterion</th><th scope="col">Test case</th><th scope="col">Outcome</th></tr></thead><tbody>${
+      v.criteria.map((c) => `<tr><td><span class="dis-mono">${escape(c.storyKey)}</span></td><td><span class="dis-mono">${escape(c.criterion)}</span></td><td><span class="dis-mono dq-small">${escape(c.testCase)}</span></td><td>${outcome(c.status)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="dis-muted">No acceptance criteria: the scenario has no <code>@KEY:AC-n</code> tag.</p>';
+  const files = [
+    v.files.report ? `<a class="dis-btn dis-btn--primary" href="${runBase}/report.html">Open report</a>` : '',
+    `<a class="dis-btn" href="${runBase}/results.json" download>results.json</a>`,
+    v.files.junit ? `<a class="dis-btn" href="${runBase}/junit.xml" download>junit.xml</a>` : '',
+  ].filter(Boolean).join(' ');
+  return `<h1 class="dis-h1 dq-break">${escape(r.scenario ?? r.id)}</h1>
+<p class="dis-lead">${outcome(r.status)} <span class="dis-muted">${escape(countsText(r.counts))} · run <span class="dis-mono dq-break">${escape(r.id)}</span></span></p>
+${runFailure}
+<div class="dq-actions">${files}</div>
+<p class="dis-hint">The report is the one qa wrote, shown as it came. Screenshots and other evidence stay where the run ran: their links in the report lead nowhere here.</p>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Run</h2></div>
+<div class="dis-card dis-card--pad-lg"><dl class="dq-facts">${facts.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('')}</dl></div></section>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Test cases</h2><span class="dis-muted">${v.details.cases.length}</span></div>
+<div class="dis-card dis-card--pad-lg">${cases}</div></section>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Acceptance criteria</h2><span class="dis-muted">from @KEY:AC-n tags</span></div>
+<div class="dis-card dis-card--pad-lg">${criteria}</div></section>
+<p><a href="${base}">← All runs of ${escape(v.project.name)}</a></p>`;
 }
 
 function solo(title: string, inner: string): string {

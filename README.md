@@ -8,7 +8,7 @@ Narzędzie wiersza poleceń, które te testy uruchamia (`qa`), żyje w `dbqm45/q
 Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScript wprost (type stripping, Node ≥
 22.18), bez kroku budowania. Na serwerze suity działa z `dbqm45/di-deploy` (obraz `ghcr.io/dbqm45/di-quality`).
 
-## Co jest w wersji 0.2 (kroki Q1–Q2)
+## Co jest w wersji 0.1.2 (kroki Q1–Q3)
 
 | Część | Pliki | Co daje |
 |---|---|---|
@@ -19,14 +19,16 @@ Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScr
 | Projekty | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/store.ts`, `migrations/002_projects.sql` | lista projektów organizacji `GET /o/<organizacja>` z liczbą przebiegów i czasem ostatniego; nowy projekt (nazwa i identyfikator równy `project.id` z `qa.yaml`) zakłada edytor albo administrator; strona projektu `GET /o/<organizacja>/p/<projekt>`; usuwa go tylko administrator, wpisując nazwę (z przebiegami i tokenami) |
 | Tokeny wysyłki | `src/quality/model.ts`, strona projektu | token `dqu_…` na 30, 90 albo 365 dni (domyślnie 365, bez „nigdy”), pokazany raz razem z wartościami `QA_QUALITY_URL` i `QA_QUALITY_TOKEN`; w bazie tylko SHA-256; najwyżej 10 działających na projekt; odwołanie jednym przyciskiem; historia zmian projektu na jego stronie |
 | Przyjmowanie przebiegów | `src/quality/api.ts`, `src/quality/model.ts` | `POST /api/v1/executions` z `Authorization: Bearer dqu_…` (token sprawdzany przed odczytem treści; projekt wynika z tokenu, a `execution.project_id` musi się z nim zgadzać); treść `{ results, report_html, junit_xml?, context? }` do 20 MB; `results` to `results.json` z `qa` (`schema_version` 1, inna wersja → 422); `201 { url }` dla nowego przebiegu, `200` dla ponownej wysyłki tego samego id (zastępuje poprzednią); limit 60 żądań naraz, potem 1/s na token (429 z `Retry-After`); tagi `@KLUCZ:AC-n` wypełniają wyniki kryteriów akceptacji |
+| Przebiegi | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/model.ts` (`runDetails()`) | na stronie projektu lista przebiegów: najnowszy zakończony pierwszy, po 50 na stronę („Older runs”/„Newer runs”, `?page=`), filtr środowiska (`?env=`, gdy jest więcej niż jedno); wynik jako pigułka, scenariusz, środowisko, liczby przypadków, commit i zmiana, kto uruchomił, kiedy skończył i jak długo trwał; strona przebiegu `GET /o/<organizacja>/p/<projekt>/e/<id>` (ten adres zwraca API w `201 { url }`): podsumowanie, przypadki testowe z komunikatem błędu, kryteria akceptacji z tagów `@KLUCZ:AC-n`, pobranie `results.json` i `junit.xml`, „Open report”; repozytorium i commit jako tekst, bez odnośników poza usługę |
+| Raport | `src/web/routes.ts` (`REPORT_CSP`) | `…/e/<id>/report.html` taki, jak przyszedł z `qa`, jako osobna strona (nie ramka), tylko po zalogowaniu z rolą w organizacji; nagłówki: CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox` (żaden skrypt, żadne żądanie poza obrazami i czcionkami wbudowanymi w plik), `nosniff`, `no-referrer`, `cache-control: private, no-store`, bez ustawiania ciasteczek; `results.json` i `junit.xml` z `content-disposition: attachment`. Dowody (zrzuty ekranu, ślady) nie są wysyłane, więc odnośniki do nich w raporcie prowadzą donikąd — strona przebiegu to mówi |
 | Retencja | `src/quality/retention.ts` | raz na dobę (pierwszy raz minutę po starcie, pod blokadą doradczą Postgresa) usuwa przebiegi starsze niż `QUALITY_RETENTION_DAYS` (domyślnie 90, 7–730), zawsze zostawiając najnowszy przebieg każdego projektu w każdym środowisku |
 | API | `src/app.ts` | `GET /health` (wersja i stan bazy), `GET /api/me` (token suity); ochrona tras z szablonu: `requireIdentity`, `requireRoleIn`, `requireHuman`, `requireService` |
 | Kontrakt | `contract/`, `tools/contract-pin.json` | przypięta kopia `dbqm45/di-contract` 0.38.0 |
 | Testy | `test/`, `browser-test/` | `node:test` z fałszywą usługą tożsamości; strony w Chromium z axe-core (WCAG 2.2 AA), bez przewijania w bok na telefonie, zrzuty ekranu jako artefakt CI |
 
-Strona przebiegu z raportem i kryteriami to krok Q3 (adres z odpowiedzi `201` już teraz wskazuje, gdzie będzie),
-statusy w DI Definition — Q4. Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje `qa` 0.3.0
-z `dbqm45/qa-platform`.
+Statusy w DI Definition to krok Q4. Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje
+`qa` 0.2.3 z `dbqm45/qa-platform`; od 0.2.4 `qa` podaje adres strony przebiegu jako `report_url` w zdarzeniu
+`tests.completed` do DI Decision.
 
 ## Uruchomienie lokalne
 
@@ -52,10 +54,11 @@ własna rola w Postgresie, `env/quality.env` (opcjonalnie `QUALITY_RETENTION_DAY
 `di-identity:applications-reader` dla swojego konta usługowego. `compose.yaml` i `Caddyfile` w tym repo służą do
 uruchomienia usługi osobno na jednej maszynie.
 
-## Czego wersja 0.2 nie robi (świadomie)
+## Czego wersja 0.1.2 nie robi (świadomie)
 
-- Nie pokazuje jeszcze przebiegu, raportu `report.html` ani kryteriów akceptacji (Q3): przechowuje je, a adres
-  z odpowiedzi API otworzy się w Q3.
+- Nie przechowuje dowodów (zrzutów ekranu, śladów Playwrighta): w raporcie widać ich opis, ale nie same pliki.
+- Nie usuwa pojedynczych przebiegów ręcznie: znikają z retencją albo z całym projektem.
+- Nie pokazuje statusów kryteriów akceptacji w DI Definition (Q4).
 - Tokenów wysyłki nie da się przedłużyć: po wygaśnięciu tworzy się nowy (dlatego brak opcji „nigdy”).
 - Logowanie w toku (stan i weryfikator PKCE) trzyma w pamięci procesu: usługa działa w jednej instancji; restart
   w trakcie logowania wymaga ponownego kliknięcia „Sign in”.

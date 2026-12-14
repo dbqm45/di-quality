@@ -50,6 +50,11 @@ before(async () => {
   const grant = (await t.store.tokenGrant(ci.hash, now))!;
   const u = parseUpload(upload({ project: 'shop-web' }));
   await t.store.saveExecution(grant, u.record, u.files, u.criteria, now);
+  // A second run in another environment, whose failure is one long word: the run page must wrap it.
+  const long = upload({ id: 'ex-20261214-0002', project: 'shop-web', environment: 'prod', finished: '2026-12-14T12:00:00Z', tags: ['PAY-124:AC-1', 'PAY-124:AC-2'] });
+  long.results.results[1]!.failure!.message = `AssertionError:${'x'.repeat(400)}`;
+  const v = parseUpload(long);
+  await t.store.saveExecution(grant, v.record, v.files, v.criteria, now);
   await t.app.listen({ host: '127.0.0.1', port });
   base = `http://127.0.0.1:${port}`;
   stop.push(() => t.app.close());
@@ -91,6 +96,10 @@ const PAGES: { name: string; path: string; signedIn: boolean; status?: number; o
   { name: 'projects', path: '/o/acme', signedIn: true },
   { name: 'projects-empty', path: '/o/globex', signedIn: true },
   { name: 'project', path: '/o/acme/p/shop-web', signedIn: true },
+  { name: 'project-prod', path: '/o/acme/p/shop-web?env=prod', signedIn: true },
+  { name: 'run', path: '/o/acme/p/shop-web/e/ex-20261214-0001', signedIn: true },
+  { name: 'run-long-failure', path: '/o/acme/p/shop-web/e/ex-20261214-0002', signedIn: true },
+  { name: 'run-missing', path: '/o/acme/p/shop-web/e/ex-nope', signedIn: true, status: 404 },
   { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar details.dis-menu-pop > summary' },
   { name: 'refused', path: '/o/initech', signedIn: true, status: 404 },
 ];
@@ -145,6 +154,19 @@ test('phone: the menu folds under the Menu button and opens with a click', async
     await button.click();
     assert.equal(await projects.isVisible(), true, 'open after a click');
     assert.deepEqual((await axe(page)).map((v) => v.id), []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('Open report leads to the report as it came, under its own policy, with nothing blocked', async () => {
+  const { page, errors } = await open('/o/acme/p/shop-web/e/ex-20261214-0001', session, VIEWPORTS.desktop);
+  try {
+    await page.getByRole('link', { name: 'Open report' }).click();
+    await page.waitForLoadState('load');
+    assert.match(page.url(), /\/o\/acme\/p\/shop-web\/e\/ex-20261214-0001\/report\.html$/);
+    assert.equal(await page.locator('h1').innerText(), 'Report');
     assert.deepEqual(errors, []);
   } finally {
     await page.context().close();
