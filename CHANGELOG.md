@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.4] - 2026-12-14
+
+### Added
+
+- **web:** guide a new organization to its first run (#5)
+
 ## [0.1.3] - 2026-12-14
 
 ### Added
