@@ -22,7 +22,7 @@ obowiązują, poprawki wspólne dla wszystkich usług trafiają najpierw do szab
   Jedyny wyjątek to `report.html` z `qa` (`…/e/<id>/report.html`): oddawany bez zmian, ale z CSP `REPORT_CSP`
   (`sandbox`, bez skryptów, tylko style w pliku i obrazy/czcionki `data:`), bez ciasteczek i tylko po zalogowaniu z rolą
   w organizacji; nigdy w ramce stron usługi. Repozytorium i commit przebiegu pokazuj jako tekst, nie odnośnik.
-- Nie wysyłaj żądań pod adres z treści żądania; adresy innych usług tylko z konfiguracji (`OIDC_ISSUER`).
+- Nie wysyłaj żądań pod adres z treści żądania; adresy innych usług tylko z konfiguracji (`OIDC_ISSUER`, `DEFINITION_URL`).
 - Nie loguj tokenów, sekretów, ciasteczek, podpisów ani treści wyników testów.
 - `contract/` i `src/web/design/` to przypięte kopie `dbqm45/di-contract`: nie edytuj ich tutaj; zmiana w
   `tools/contract-pin.json` + `npm run contract:sync` albo `tools/design-pin.json` + `npm run design:sync`.

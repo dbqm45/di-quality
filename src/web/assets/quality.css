@@ -60,3 +60,7 @@ code { font-family: var(--font-mono); font-size: var(--text-code-size); }
 .dq-failure { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border-left: 2px solid var(--problem-line); background: var(--problem-bg);
   border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .dq-facts { grid-template-columns: 1fr; } .dq-facts dd { margin-bottom: var(--space-2); } }
+
+/* A story: each criterion's id and text as the row's header, its result per environment beside it. */
+.dq-rowhead { text-align: left; font-weight: normal; min-width: 220px; max-width: 480px; vertical-align: top; white-space: normal; }
+.dq-criterion { margin-top: var(--space-1); color: var(--ink-2); overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@ Narzędzie wiersza poleceń, które te testy uruchamia (`qa`), żyje w `dbqm45/q
 Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScript wprost (type stripping, Node ≥
 22.18), bez kroku budowania. Na serwerze suity działa z `dbqm45/di-deploy` (obraz `ghcr.io/dbqm45/di-quality`).
 
-## Co jest w wersji 0.1.2 (kroki Q1–Q3)
+## Co jest w wersji 0.1.3 (kroki Q1–Q4)
 
 | Część | Pliki | Co daje |
 |---|---|---|
@@ -21,12 +21,13 @@ Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScr
 | Przyjmowanie przebiegów | `src/quality/api.ts`, `src/quality/model.ts` | `POST /api/v1/executions` z `Authorization: Bearer dqu_…` (token sprawdzany przed odczytem treści; projekt wynika z tokenu, a `execution.project_id` musi się z nim zgadzać); treść `{ results, report_html, junit_xml?, context? }` do 20 MB; `results` to `results.json` z `qa` (`schema_version` 1, inna wersja → 422); `201 { url }` dla nowego przebiegu, `200` dla ponownej wysyłki tego samego id (zastępuje poprzednią); limit 60 żądań naraz, potem 1/s na token (429 z `Retry-After`); tagi `@KLUCZ:AC-n` wypełniają wyniki kryteriów akceptacji |
 | Przebiegi | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/model.ts` (`runDetails()`) | na stronie projektu lista przebiegów: najnowszy zakończony pierwszy, po 50 na stronę („Older runs”/„Newer runs”, `?page=`), filtr środowiska (`?env=`, gdy jest więcej niż jedno); wynik jako pigułka, scenariusz, środowisko, liczby przypadków, commit i zmiana, kto uruchomił, kiedy skończył i jak długo trwał; strona przebiegu `GET /o/<organizacja>/p/<projekt>/e/<id>` (ten adres zwraca API w `201 { url }`): podsumowanie, przypadki testowe z komunikatem błędu, kryteria akceptacji z tagów `@KLUCZ:AC-n`, pobranie `results.json` i `junit.xml`, „Open report”; repozytorium i commit jako tekst, bez odnośników poza usługę |
 | Raport | `src/web/routes.ts` (`REPORT_CSP`) | `…/e/<id>/report.html` taki, jak przyszedł z `qa`, jako osobna strona (nie ramka), tylko po zalogowaniu z rolą w organizacji; nagłówki: CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox` (żaden skrypt, żadne żądanie poza obrazami i czcionkami wbudowanymi w plik), `nosniff`, `no-referrer`, `cache-control: private, no-store`, bez ustawiania ciasteczek; `results.json` i `junit.xml` z `content-disposition: attachment`. Dowody (zrzuty ekranu, ślady) nie są wysyłane, więc odnośniki do nich w raporcie prowadzą donikąd — strona przebiegu to mówi |
+| Historyjki i kryteria | `src/quality/definition.ts`, `src/quality/coverage.ts`, `src/suite-service.ts`, `migrations/003_definition_workspace.sql` | na stronie projektu sekcja „Stories”: klucze, które nazywają przebiegi (tagi `@KLUCZ`/`@KLUCZ:AC-n` i `context.items`), z liczbą przebiegów i czasem ostatniego; strona historyjki `GET /o/<organizacja>/p/<projekt>/s/<KLUCZ>`: tytuł, typ i kryteria akceptacji z DI Definition (`GET /api/suite/criteria`, token `client_credentials` klienta `di-quality` z rolą `di-definition:items-reader`; 5 minut w pamięci, błąd minutę, najwyżej 5 s), a przy każdym kryterium wynik w każdym środowisku z najnowszego przebiegu, który je nazywa: Passed, Failed (gdy któryś przypadek nie przeszedł), No test; przypadki pominięte się nie liczą; kryterium z tagów, którego DI Definition nie zna, ma znacznik „Unknown criterion”; bez DI Definition (brak `DEFINITION_URL`, historyjka nieznana albo usługa niedostępna) strona pokazuje kryteria z samych tagów z uwagą, skąd są, i nigdy nie przestaje działać; kryteria na stronie przebiegu prowadzą do strony historyjki; obszar roboczy DI Definition projektu (domyślnie `default`) zmienia edytor na stronie projektu |
 | Retencja | `src/quality/retention.ts` | raz na dobę (pierwszy raz minutę po starcie, pod blokadą doradczą Postgresa) usuwa przebiegi starsze niż `QUALITY_RETENTION_DAYS` (domyślnie 90, 7–730), zawsze zostawiając najnowszy przebieg każdego projektu w każdym środowisku |
 | API | `src/app.ts` | `GET /health` (wersja i stan bazy), `GET /api/me` (token suity); ochrona tras z szablonu: `requireIdentity`, `requireRoleIn`, `requireHuman`, `requireService` |
 | Kontrakt | `contract/`, `tools/contract-pin.json` | przypięta kopia `dbqm45/di-contract` 0.38.0 |
 | Testy | `test/`, `browser-test/` | `node:test` z fałszywą usługą tożsamości; strony w Chromium z axe-core (WCAG 2.2 AA), bez przewijania w bok na telefonie, zrzuty ekranu jako artefakt CI |
 
-Statusy w DI Definition to krok Q4. Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje
+Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje
 `qa` 0.2.3 z `dbqm45/qa-platform`; od 0.2.4 `qa` podaje adres strony przebiegu jako `report_url` w zdarzeniu
 `tests.completed` do DI Decision.
 
@@ -49,16 +50,19 @@ lokalną przeglądarkę).
 ## Wdrożenie
 
 Na serwerze suity usługę uruchamia `dbqm45/di-deploy`: obraz z tagiem `DI_QUALITY_TAG`, domena `QUALITY_DOMAIN`,
-własna rola w Postgresie, `env/quality.env` (opcjonalnie `QUALITY_RETENTION_DAYS`). W DI Identity klient `di-quality` dostaje adres powrotu
-(`REDIRECT_DI_QUALITY`), adres strony do przełącznika (`APP_URL_DI_QUALITY`) i rolę
-`di-identity:applications-reader` dla swojego konta usługowego. `compose.yaml` i `Caddyfile` w tym repo służą do
+własna rola w Postgresie, `env/quality.env` (`DEFINITION_URL` z adresem DI Definition, opcjonalnie
+`QUALITY_RETENTION_DAYS`). W DI Identity klient `di-quality` dostaje adres powrotu (`REDIRECT_DI_QUALITY`), adres
+strony do przełącznika (`APP_URL_DI_QUALITY`) i role `di-identity:applications-reader` oraz
+`di-definition:items-reader` dla swojego konta usługowego; DI Definition wpuszcza je na `/api/suite/criteria`
+(`CI_SUITE_CRITERIA_CLIENTS`, domyślnie `di-quality`). `compose.yaml` i `Caddyfile` w tym repo służą do
 uruchomienia usługi osobno na jednej maszynie.
 
-## Czego wersja 0.1.2 nie robi (świadomie)
+## Czego wersja 0.1.3 nie robi (świadomie)
 
 - Nie przechowuje dowodów (zrzutów ekranu, śladów Playwrighta): w raporcie widać ich opis, ale nie same pliki.
 - Nie usuwa pojedynczych przebiegów ręcznie: znikają z retencją albo z całym projektem.
-- Nie pokazuje statusów kryteriów akceptacji w DI Definition (Q4).
+- Nie wysyła wyników kryteriów do DI Definition: widok wyników kryteriów jest w DI Quality (strona historyjki);
+  odczyt tych wyników przez DI Definition (Q4-6) przyjdzie po pilocie.
 - Tokenów wysyłki nie da się przedłużyć: po wygaśnięciu tworzy się nowy (dlatego brak opcji „nigdy”).
 - Logowanie w toku (stan i weryfikator PKCE) trzyma w pamięci procesu: usługa działa w jednej instancji; restart
   w trakcie logowania wymaga ponownego kliknięcia „Sign in”.

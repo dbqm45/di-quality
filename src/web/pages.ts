@@ -1,7 +1,9 @@
 import { ICON_SHAPES, STYLESHEET, markOf } from './assets.ts';
 import { DEFAULT_TOKEN_DAYS, MAX_ACTIVE_TOKENS, MAX_PROJECT_NAME, MAX_TOKEN_LABEL, TOKEN_DAYS } from '../quality/model.ts';
 import type { CaseRow, CriterionResult, RunDetails } from '../quality/model.ts';
-import type { Project, ProjectEvent, Run, UploadToken } from '../quality/store.ts';
+import type { Project, ProjectEvent, Run, StorySummary, UploadToken } from '../quality/store.ts';
+import type { CoverageCell, StoryCoverage } from '../quality/coverage.ts';
+import type { StoryLookup } from '../quality/definition.ts';
 import type { Session } from './sessions.ts';
 import type { SuiteAppsList } from './suite-apps.ts';
 
@@ -170,6 +172,7 @@ const EVENT_TEXT: Record<ProjectEvent['kind'], string> = {
   token_created: 'created the upload token',
   token_revoked: 'revoked the upload token',
   execution_received: 'sent the run',
+  definition_workspace_set: 'set the DI Definition workspace to',
 };
 
 /** A token's state as a pill: working, expiring within 30 days, expired or revoked. */
@@ -250,6 +253,28 @@ function runsSection(base: string, list: RunsList): string {
 <div class="dis-card dis-card--pad-lg">${filter}${table}${nav}</div></section>`;
 }
 
+export const STORIES_SHOWN = 100;
+
+/** The stories the project's runs name, each linking to its criteria, and the DI Definition workspace they come from. */
+function storiesSection(base: string, v: ProjectView): string {
+  const table = v.stories.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Stories"><table class="dis-table"><thead><tr><th scope="col">Story</th><th scope="col">Runs naming it</th><th scope="col">Latest run</th></tr></thead><tbody>${
+      v.stories.map((st) => `<tr><td><a class="dis-mono" href="${base}/s/${encodeURIComponent(st.key)}">${escape(st.key)}</a></td><td>${st.runs}</td><td>${escape(when(st.lastRunAt))}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="dis-muted">No stories yet: a scenario names one with a <code>@KEY</code> or <code>@KEY:AC-n</code> tag.</p>';
+  const workspace = `<span class="dis-mono">${escape(v.project.definitionWorkspace)}</span>`;
+  const source = v.definition
+    ? `<p>Criteria and titles come from DI Definition, workspace ${workspace}.</p>`
+    : `<p>DI Definition is not connected to this service: a story shows the criteria its tests name, without their text.</p>`;
+  const form = canEdit(v.roles)
+    ? `<form method="post" action="${base}/definition" class="dq-form dq-row">${csrfField(v.csrf)}
+<div class="dis-field"><label class="dis-label" for="workspace">DI Definition workspace</label><input class="dis-input dis-mono" id="workspace" name="workspace" type="text" required maxlength="40" pattern="[a-z0-9][a-z0-9\\-]{0,39}" value="${escape(v.project.definitionWorkspace)}" aria-describedby="workspace-hint"></div>
+<div class="dis-field dq-row__end"><button type="submit" class="dis-btn">Save</button></div></form>
+<p class="dis-hint" id="workspace-hint">The id of the workspace in DI Definition that holds these stories; <code>default</code> is its first one.</p>`
+    : '';
+  return `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Stories</h2><span class="dis-muted">named by the runs${v.stories.length >= STORIES_SHOWN ? `, latest ${STORIES_SHOWN}` : ''}</span></div>
+<div class="dis-card dis-card--pad-lg">${table}${source}${form}</div></section>`;
+}
+
 export interface ProjectView {
   org: string;
   csrf: string;
@@ -262,6 +287,10 @@ export interface ProjectView {
   publicUrl: string;
   retentionDays: number;
   runs: RunsList;
+  /** The stories the runs name, the latest run first. */
+  stories: StorySummary[];
+  /** Whether DI Definition is connected (DEFINITION_URL); without it a story page shows the tags' results alone. */
+  definition: boolean;
   /** A token just created: shown here once and never again. */
   created?: { value: string; label: string; expiresAt: Date };
   problem?: string;
@@ -315,6 +344,7 @@ ${problemBanner(v.problem)}${created}
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Working upload tokens</span><span class="dis-stat__value">${working}</span><span class="dis-stat__note">of at most ${MAX_ACTIVE_TOKENS}</span></div></section>
 </div>
 ${runsSection(base, v.runs)}
+${storiesSection(base, v)}
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Upload tokens</h2><span class="dis-muted">for QA_QUALITY_TOKEN</span></div>
 <div class="dis-card dis-card--pad-lg">${tokenTable}${tokenForm}</div></section>
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">How runs get here</h2></div>
@@ -364,7 +394,7 @@ export function runBody(v: RunView): string {
     : '<p class="dis-muted">The run has no test cases.</p>';
   const criteria = v.criteria.length
     ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Acceptance criteria"><table class="dis-table"><thead><tr><th scope="col">Story</th><th scope="col">Criterion</th><th scope="col">Test case</th><th scope="col">Outcome</th></tr></thead><tbody>${
-      v.criteria.map((c) => `<tr><td><span class="dis-mono">${escape(c.storyKey)}</span></td><td><span class="dis-mono">${escape(c.criterion)}</span></td><td><span class="dis-mono dq-small">${escape(c.testCase)}</span></td><td>${outcome(c.status)}</td></tr>`).join('')}</tbody></table></div>`
+      v.criteria.map((c) => `<tr><td><a class="dis-mono" href="${base}/s/${encodeURIComponent(c.storyKey)}">${escape(c.storyKey)}</a></td><td><span class="dis-mono">${escape(c.criterion)}</span></td><td><span class="dis-mono dq-small">${escape(c.testCase)}</span></td><td>${outcome(c.status)}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="dis-muted">No acceptance criteria: the scenario has no <code>@KEY:AC-n</code> tag.</p>';
   const files = [
     v.files.report ? `<a class="dis-btn dis-btn--primary" href="${runBase}/report.html">Open report</a>` : '',
@@ -382,6 +412,66 @@ ${runFailure}
 <div class="dis-card dis-card--pad-lg">${cases}</div></section>
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Acceptance criteria</h2><span class="dis-muted">from @KEY:AC-n tags</span></div>
 <div class="dis-card dis-card--pad-lg">${criteria}</div></section>
+<p><a href="${base}">← All runs of ${escape(v.project.name)}</a></p>`;
+}
+
+/** A criterion's result in one environment as a pill and the run it comes from. */
+function coverageCell(base: string, cell: CoverageCell | undefined): string {
+  if (!cell) return pill('neutral', 'No test');
+  const state = cell.verdict === 'passed' ? pill('ok', 'Passed') : cell.verdict === 'failed' ? pill('problem', 'Failed') : pill('neutral', 'No test');
+  const counts = [cell.passed ? `${cell.passed} passed` : '', cell.failed ? `${cell.failed} failed` : ''].filter(Boolean).join(' · ') || 'all skipped';
+  return `${state}<br><a class="dq-small" href="${base}/e/${encodeURIComponent(cell.runId)}">${escape(when(cell.runAt))}</a><br><span class="dis-muted dq-small">${escape(counts)}</span>`;
+}
+
+export interface StoryView {
+  org: string;
+  project: Project;
+  key: string;
+  /** DI Definition's answer, or null when it is not connected. */
+  lookup: StoryLookup | null;
+  coverage: StoryCoverage;
+  runs: Run[];
+}
+
+/** A story: its acceptance criteria and, per environment, the result of the newest run that names each. */
+export function storyBody(v: StoryView): string {
+  const base = `/o/${escape(v.org)}/p/${escape(v.project.slug)}`;
+  const story = v.lookup?.state === 'found' ? v.lookup.story : null;
+  const workspace = `<span class="dis-mono">${escape(v.project.definitionWorkspace)}</span>`;
+  const note = (title: string, text: string) =>
+    `<div class="dis-banner dis-banner--waiting" role="status"><span class="dis-attn__icon dis-attn__icon--waiting">${svg(ICONS.waiting)}</span><div class="dis-banner__text"><div class="dis-banner__title">${title}</div><div>${text}</div></div></div>`;
+  const banner = !v.lookup
+    ? note('Criteria from the tests only', 'DI Definition is not connected to this service, so the criteria below are those the tests name, without their text.')
+    : v.lookup.state === 'unknown'
+      ? note('Not found in DI Definition', `DI Definition has no ${escape(v.key)} in workspace ${workspace} of ${escape(v.org)}. The criteria below are those the tests name; an editor can choose another workspace on the project's page.`)
+      : v.lookup.state === 'unavailable'
+        ? note('DI Definition cannot be reached', 'The criteria below are those the tests name, without their text. Open the page again in a minute.')
+        : '';
+  const envs = v.coverage.environments;
+  const head = `<tr><th scope="col">Criterion</th>${envs.map((e) => `<th scope="col">${escape(e)}</th>`).join('')}</tr>`;
+  const rows = v.coverage.rows.map((r) => {
+    const label = `<span class="dis-mono">${escape(r.id)}</span>${r.known === false ? ` ${pill('waiting', 'Unknown criterion')}` : ''}${r.text ? `<div class="dq-criterion">${escape(r.text)}</div>` : ''}`;
+    return `<tr><th scope="row" class="dq-rowhead">${label}</th>${envs.map((e) => `<td>${coverageCell(base, r.cells[e])}</td>`).join('')}</tr>`;
+  }).join('');
+  const table = !v.coverage.rows.length
+    ? `<p class="dis-muted">${story ? 'DI Definition lists no acceptance criteria for this story, and no' : 'No'} scenario names a criterion of it with a <code>@${escape(v.key)}:AC-n</code> tag.</p>`
+    : !envs.length
+      ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Acceptance criteria"><table class="dis-table"><thead><tr><th scope="col">Criterion</th><th scope="col">Result</th></tr></thead><tbody>${
+        v.coverage.rows.map((r) => `<tr><th scope="row" class="dq-rowhead"><span class="dis-mono">${escape(r.id)}</span>${r.text ? `<div class="dq-criterion">${escape(r.text)}</div>` : ''}</th><td>${pill('neutral', 'No test')}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Acceptance criteria"><table class="dis-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
+  const runRows = v.runs.map((r) => `<tr><td>${outcome(r.status)}</td><td><a href="${base}/e/${encodeURIComponent(r.id)}">${escape(r.scenario ?? r.id)}</a></td><td>${escape(r.environment)}</td><td>${escape(when(r.finishedAt ?? r.uploadedAt))}</td></tr>`).join('');
+  const runs = v.runs.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Runs naming the story"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Scenario</th><th scope="col">Environment</th><th scope="col">Finished</th></tr></thead><tbody>${runRows}</tbody></table></div>`
+    : '<p class="dis-muted">No run names this story.</p>';
+  const open = story?.url ? ` · <a href="${escape(story.url)}" rel="noopener noreferrer">Open in DI Definition</a>` : '';
+  return `<h1 class="dis-h1 dq-break">${escape(story?.title ?? v.key)}</h1>
+<p class="dis-lead"><span class="dis-mono">${escape(v.key)}</span>${story ? ` · ${escape(story.type)}` : ''}${open}</p>
+${banner}
+<p class="dis-hint">Each result comes from the newest run in that environment whose scenario names the criterion: Passed when all its counted test cases passed, Failed when one failed. Skipped test cases do not count.</p>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Acceptance criteria</h2><span class="dis-muted">${story ? 'from DI Definition and @KEY:AC-n tags' : 'from @KEY:AC-n tags'}</span></div>
+<div class="dis-card dis-card--pad-lg">${table}</div></section>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Runs naming ${escape(v.key)}</h2><span class="dis-muted">latest 20</span></div>
+<div class="dis-card dis-card--pad-lg">${runs}</div></section>
 <p><a href="${base}">← All runs of ${escape(v.project.name)}</a></p>`;
 }
 
