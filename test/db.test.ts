@@ -134,7 +134,7 @@ async function storeRules(store: QualityStore, count: (table: string) => Promise
   assert.equal((await store.projects('globex')).length, 1, 'the same id in another organization stays');
 }
 
-/** A cancelled test case is kept with its criterion; a criterion only an older run names keeps that run. */
+/** A cancelled test case is kept with its criterion; a criterion only an older run names keeps that run; a person's run. */
 async function storyRules(store: QualityStore) {
   const t0 = new Date('2026-09-01T10:00:00Z');
   const p = await store.createProject({ organization: 'acme', slug: 'cart', name: 'Cart', createdBy: 'Ola' }, t0);
@@ -150,6 +150,12 @@ async function storyRules(store: QualityStore) {
     'AC-1 b cancelled', 'AC-3 a passed,failed',
   ]);
   assert.deepEqual((await store.stories(p.id, 10)).map((x) => [x.key, x.runs]), [['CART-7', 2], ['PAY-125', 2]]);
+  // A run sent by a person (qa login): no token, their name in the history, the project's token untouched.
+  const u = parseUpload(upload({ project: 'cart', id: 'c' }));
+  assert.equal(await store.saveExecution({ project: grant.project, tokenId: null, person: 'Jan Kowalski' }, u.record, u.files, u.criteria, t0), true);
+  const [event] = await store.events(p.id, 1);
+  assert.deepEqual([event!.kind, event!.actor, event!.subject], ['execution_received', 'Jan Kowalski', 'c']);
+  assert.equal((await store.project('acme', 'cart'))!.executions, 3);
 }
 
 test('the Postgres store keeps the rules', { skip }, async () => {

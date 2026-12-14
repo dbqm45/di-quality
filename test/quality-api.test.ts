@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tokenBuckets } from '../src/quality/api.ts';
 import { newUploadToken } from '../src/quality/model.ts';
-import { PUBLIC, setup } from './web-fixtures.ts';
+import { agentToken, serviceToken, token as suiteToken } from './helpers.ts';
+import { PUBLIC, perOrg, setup } from './web-fixtures.ts';
 import { send, upload } from './quality-fixtures.ts';
 
 /** A project `shop` of acme with one working upload token. */
@@ -90,4 +91,72 @@ test('each token has a bucket: 60 at once, then one a second, with Retry-After',
   assert.equal(limited.headers['retry-after'], '1');
   const b = tokenBuckets({ burst: 2, perSecond: 1 });
   assert.deepEqual([b.take('k', 0), b.take('k', 0), b.take('k', 0), b.take('k', 1000), b.take('other', 1000)], [0, 0, 1, 0, 0]);
+});
+
+/** A person's access token from `qa login` (client di-quality-cli) with DI Quality's roles per organization. */
+const personToken = (orgs: Record<string, string[]>, claims: Record<string, unknown> = {}) =>
+  suiteToken({ azp: 'di-quality-cli', name: 'Jan Kowalski', organization: perOrg(orgs), ...claims });
+
+test("a person signed in with qa login sends a run to their organization's project: they are its started_by and its history's actor", async () => {
+  const s = await withToken();
+  const res = await send(s.app, personToken({ acme: ['editor'], globex: ['viewer'] }), upload({ id: 'ex-p1' }));
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(res.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-p1` });
+  const kept = s.store.executions.find((e) => e.record.id === 'ex-p1')!;
+  assert.equal(kept.record.startedBy, 'Jan Kowalski', 'who signed in, not what the body says');
+  assert.equal(kept.tokenId, null);
+  const [event] = await s.store.events(s.project.id, 1);
+  assert.deepEqual([event!.kind, event!.actor, event!.subject], ['execution_received', 'Jan Kowalski', 'ex-p1']);
+  const [t] = await s.store.tokens(s.project.id);
+  assert.equal(t!.lastUsedAt, null, "no upload token was used");
+  assert.equal((await send(s.app, personToken({ acme: ['admin'] }), upload({ id: 'ex-p1' }))).statusCode, 200, 'an admin too; sent again it replaces itself');
+});
+
+test("qa login's token is refused for a viewer, an organization without the project, an agent, a service account, another client and a bad signature", async () => {
+  const s = await withToken();
+  const viewer = await send(s.app, personToken({ acme: ['viewer'] }), upload());
+  assert.equal(viewer.statusCode, 403);
+  assert.match(viewer.json().error, /not an editor or admin of DI Quality in any organization/);
+  const elsewhere = await send(s.app, personToken({ globex: ['editor'] }), upload());
+  assert.equal(elsewhere.statusCode, 404);
+  assert.match(elsewhere.json().error, /no organization where you are an editor or admin has a project shop/);
+  assert.equal((await send(s.app, agentToken({ organization: perOrg({ acme: ['editor'] }) }), upload())).statusCode, 403);
+  const service = await send(s.app, serviceToken('di-channels', { resource_access: { 'di-quality': { roles: ['editor'] } } }), upload());
+  assert.equal(service.statusCode, 403);
+  const other = await send(s.app, personToken({ acme: ['editor'] }, { azp: 'di-decision-mcp' }), upload());
+  assert.equal(other.statusCode, 401, 'a token issued to another client');
+  const forged = personToken({ acme: ['editor'] }).replace(/\.[^.]+$/, '.AAAA');
+  const bad = await send(s.app, forged, upload());
+  assert.equal(bad.statusCode, 401);
+  assert.match(bad.json().error, /run qa login again/);
+  const expired = await send(s.app, personToken({ acme: ['editor'] }, { exp: Math.floor(Date.now() / 1000) - 600 }), upload());
+  assert.equal(expired.statusCode, 401);
+  assert.equal(s.store.executions.length, 0);
+});
+
+test('a project id in two of the person\'s organizations needs X-Quality-Organization; a named organization must be theirs and hold it', async () => {
+  const s = await withToken();
+  await s.store.createProject({ organization: 'globex', slug: 'shop', name: 'Shop', createdBy: 'Ola Nowak' }, new Date());
+  const both = personToken({ acme: ['editor'], globex: ['admin'], initech: ['editor'] });
+  const ambiguous = await send(s.app, both, upload());
+  assert.equal(ambiguous.statusCode, 409);
+  assert.match(ambiguous.json().error, /in acme, globex: name one with QA_QUALITY_ORG/);
+  const named = await send(s.app, both, upload(), { 'x-quality-organization': 'globex' });
+  assert.equal(named.statusCode, 201);
+  assert.deepEqual(named.json(), { url: `${PUBLIC}/o/globex/p/shop/e/ex-20261214-0001` });
+  assert.equal((await send(s.app, both, upload(), { 'x-quality-organization': 'initech' })).statusCode, 404, 'theirs, but without the project');
+  assert.equal((await send(s.app, both, upload(), { 'x-quality-organization': 'umbrella' })).statusCode, 403, 'not theirs');
+  assert.equal((await send(s.app, personToken({ acme: ['editor'], globex: ['viewer'] }), upload(), { 'x-quality-organization': 'globex' })).statusCode, 403, 'a viewer there');
+  assert.equal(s.store.executions.length, 1);
+});
+
+test("each person has a bucket, apart from the project's tokens", async () => {
+  const s = await withToken();
+  const jan = personToken({ acme: ['editor'] });
+  for (let i = 0; i < 60; i++) assert.notEqual((await send(s.app, jan, {})).statusCode, 429);
+  const limited = await send(s.app, jan, upload());
+  assert.equal(limited.statusCode, 429);
+  assert.ok(Number(limited.headers['retry-after']) >= 1);
+  assert.equal((await send(s.app, s.token, upload())).statusCode, 201, "the project's token has its own bucket");
+  assert.equal((await send(s.app, personToken({ acme: ['editor'] }, { sub: '7c1d3a0f-2b8e-4d6a-9c5f-0e1f2a3b4c5d' }), upload({ id: 'ex-2' }))).statusCode, 201, 'so does another person');
 });

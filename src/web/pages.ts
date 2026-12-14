@@ -152,9 +152,9 @@ function projectForm(v: ProjectsView): string {
 }
 
 /** One step of a Get started guide: its number and title, its state, then what to do. */
-const step = (n: number, title: string, state: 'done' | 'todo' | 'next', body: string) =>
-  `<li class="dq-step" data-step="${state}"><div class="dq-step__head"><h3 class="dq-step__title">${n}. ${escape(title)}</h3>${
-    state === 'done' ? pill('ok', 'Done') : state === 'next' ? pill('waiting', 'Next') : pill('neutral', 'To do')}</div>${body}</li>`;
+const STEP_PILL = { done: () => pill('ok', 'Done'), next: () => pill('waiting', 'Next'), todo: () => pill('neutral', 'To do'), optional: () => pill('neutral', 'Optional') };
+const step = (n: number, title: string, state: keyof typeof STEP_PILL, body: string) =>
+  `<li class="dq-step" data-step="${state}"><div class="dq-step__head"><h3 class="dq-step__title">${n}. ${escape(title)}</h3>${STEP_PILL[state]()}</div>${body}</li>`;
 
 /** A snippet to copy: no script on these pages, so a block that scrolls on its own and can be selected. */
 const snippet = (label: string, text: string) =>
@@ -172,8 +172,8 @@ export function projectsBody(v: ProjectsView): string {
 <section class="dis-frame" data-state="empty"><div class="dis-frame__head"><h2 class="dis-frame__title">Get started</h2>${pill('neutral', 'No projects yet')}</div>
 <div class="dis-card dis-card--pad-lg"><ol class="dq-steps">
 ${step(1, 'Create the project', 'next', first)}
-${step(2, 'Create an upload token', 'todo', '<p>On the project\'s page: the token lets <code>qa test</code> send its runs to this project, and nothing else.</p>')}
-${step(3, 'Run qa test', 'todo', '<p>With <code>QA_QUALITY_URL</code> and <code>QA_QUALITY_TOKEN</code> set, each run sends its results and report here. The project\'s page shows the exact lines to copy.</p>')}
+${step(2, 'Choose how runs get here', 'todo', '<p>From a laptop: <code>qa login</code>, in your own name, no token. From CI: an upload token, made on the project\'s page.</p>')}
+${step(3, 'Run qa test', 'todo', '<p>Each run sends its results and report here. The project\'s page shows the exact lines to copy.</p>')}
 </ol></div></section>`;
   }
   const form = editor
@@ -196,28 +196,30 @@ function projectGuide(v: ProjectView, working: number): string {
   const slug = v.project.slug;
   const editor = canEdit(v.roles);
   const hasToken = working > 0 || Boolean(v.created);
-  const tokenBody = hasToken
-    ? `<p>A working token is in <a href="#upload-tokens">Upload tokens</a>. Its value was shown once, when it was made; a lost one is revoked and made again.</p>`
-    : editor
-      ? `<p>Make one in <a href="#upload-tokens">Upload tokens</a> below. Its value is shown once: keep it as a secret where <code>qa test</code> runs.</p>`
-      : `<p>An editor or admin of ${escape(v.org)} makes one in Upload tokens below and keeps its value as a secret where <code>qa test</code> runs.</p>`;
   const yaml = `project:\n  id: ${slug}`;
-  const laptop = `export QA_QUALITY_URL=${v.publicUrl}\nexport QA_QUALITY_TOKEN=<the upload token>\nuv run qa test -c <application folder>/qa.yaml`;
+  const laptop = `export QA_SUITE_ISSUER=${v.issuer}\nexport QA_QUALITY_URL=${v.publicUrl}\nuv run qa login\nuv run qa test -c <application folder>/qa.yaml`;
   const ci = `- uses: ${QA_ACTION}\n  with:\n    quality-url: \${{ vars.QA_QUALITY_URL }}\n    quality-token: \${{ secrets.QA_QUALITY_TOKEN }}`;
   const gherkin = `@PAY-124\nFeature: PAY-124 Delete a saved card\n\n  @PAY-124:AC-1\n  Scenario: PAY-124/AC-1 The user deletes a saved card`;
+  const tokenNote = hasToken
+    ? `The project has a working token in <a href="#upload-tokens">Upload tokens</a>; its value was shown once, when it was made.`
+    : editor
+      ? `Make one in <a href="#upload-tokens">Upload tokens</a> below; its value is shown once.`
+      : `An editor or admin of ${escape(v.org)} makes one in <a href="#upload-tokens">Upload tokens</a> below.`;
   const run = `<p>In the tested application's <code>qa.yaml</code>, the project id must be <code>${escape(slug)}</code> (<code>uv run qa init --id ${escape(slug)} &lt;application folder&gt;</code> sets it for a new one):</p>
 ${snippet('qa.yaml', yaml)}
-<p>On a laptop, from a checkout of <code>dbqm45/qa-platform</code>:</p>
+<h4 class="dq-step__way">From a laptop, signed in as yourself</h4>
+<p>No token: <code>qa login</code> shows a code to confirm in the browser, and each run is sent in your name. ${editor ? 'You' : 'Editors and admins'} can send runs this way (<code>qa</code> 0.2.5 or newer, from a checkout of <code>dbqm45/qa-platform</code>):</p>
 ${snippet('Commands for a laptop', laptop)}
-<p>Or in GitHub Actions, with the variable <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and the secret <code>QA_QUALITY_TOKEN</code>:</p>
-${snippet('GitHub Actions step', ci)}
-<p>Tag scenarios with their story from DI Definition and its acceptance criteria: the story then appears under Stories, with each criterion's result per environment.</p>
-${snippet('Tags in a feature file', gherkin)}`;
+<p>When the project id is also in another of your organizations, add <code>export QA_QUALITY_ORG=${escape(v.org)}</code>.</p>
+<h4 class="dq-step__way">From CI, with an upload token</h4>
+<p>${tokenNote} In GitHub Actions, set the variable <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and the secret <code>QA_QUALITY_TOKEN</code>:</p>
+${snippet('GitHub Actions step', ci)}`;
   return `<section class="dis-frame" data-state="getting-started"><div class="dis-frame__head"><h2 class="dis-frame__title">Get started</h2><span class="dis-muted">until the first run arrives</span></div>
 <div class="dis-card dis-card--pad-lg"><ol class="dq-steps">
 ${step(1, 'Create the project', 'done', `<p>Project id <code>${escape(slug)}</code>.</p>`)}
-${step(2, 'Create an upload token', hasToken ? 'done' : 'next', tokenBody)}
-${step(3, 'Send the first run', hasToken ? 'next' : 'todo', run)}
+${step(2, 'Send the first run', 'next', run)}
+${step(3, 'Name the stories', 'optional', `<p>Tag scenarios with their story from DI Definition and its acceptance criteria: the story then appears under Stories, with each criterion's result per environment.</p>
+${snippet('Tags in a feature file', gherkin)}`)}
 </ol></div></section>`;
 }
 
@@ -339,6 +341,8 @@ export interface ProjectView {
   now: Date;
   /** The service's address, for QA_QUALITY_URL. */
   publicUrl: string;
+  /** The suite's issuer, for QA_SUITE_ISSUER (qa login). */
+  issuer: string;
   retentionDays: number;
   runs: RunsList;
   /** The stories the runs name, the latest run first. */

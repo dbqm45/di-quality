@@ -1,13 +1,21 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { TokenError, rolesIn, type Identity, type Verifier } from '../auth/oidc.ts';
 import { MAX_UPLOAD_BYTES, UploadError, hashToken, isUploadToken, parseUpload } from './model.ts';
-import type { QualityStore, TokenGrant } from './store.ts';
+import type { QualityStore, TokenGrant, UploadGrant } from './store.ts';
 
 /**
- * POST /api/v1/executions: `qa` sends one finished run with a project's upload token (step Q2 of
- * docs/plan-quality-service.pl.md in dbqm45/qa-platform). The token alone decides the project, never the body; the
- * body is checked field by field (src/quality/model.ts) before anything is stored, and sending a run again replaces it.
- * A token bucket per token (60 at once, then 1 a second) runs before any database work. The answer is the run's address
- * in DI Quality, which `qa` hands on as the report's link. Nothing of a token or a run is logged.
+ * POST /api/v1/executions: `qa` sends one finished run (step Q2 of docs/plan-quality-service.pl.md in
+ * dbqm45/qa-platform), with one of two credentials:
+ * - a project's upload token (`dqu_…`, CI): the token alone decides the project, never the body;
+ * - a person's access token from the suite (`qa login` on a laptop, client `di-quality-cli`, which has to be in
+ *   OIDC_AUTHORIZED_PARTIES): only a person, never an agent or a service account, and only into a project of an
+ *   organization where they are an editor or admin. The project is `execution.project_id` of the body; its organization
+ *   is the one of those holding a project with that id, or the `X-Quality-Organization` header when there are several.
+ *   The person's name is the run's `started_by` and its actor in the project's history.
+ * Either credential is checked before the body is read; the body is checked field by field (src/quality/model.ts)
+ * before anything is stored, and sending a run again replaces it. A token bucket per token or person (60 at once, then 1
+ * a second) runs before any database work. The answer is the run's address in DI Quality, which `qa` hands on as the
+ * report's link. Nothing of a token or a run is logged.
  */
 
 export const BUCKET = { burst: 60, perSecond: 1 } as const;
@@ -38,7 +46,18 @@ export interface ApiInput {
   store: QualityStore;
   publicUrl: string;
   now?: () => number;
+  /** Verifies a person's access token; without it only upload tokens are taken. */
+  verifier?: Verifier;
 }
+
+/** The roles that may send runs, as they may make upload tokens. */
+export const UPLOAD_ROLES = ['editor', 'admin'] as const;
+/** The organization a person names when a project id exists in more than one of theirs (qa: QA_QUALITY_ORG). */
+export const ORGANIZATION_HEADER = 'x-quality-organization';
+const ORG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** A credential that passed: a project's token, or a person with the organizations they may send runs to. */
+type Sender = { kind: 'token'; grant: TokenGrant } | { kind: 'person'; identity: Identity; organizations: string[] };
 
 const refuse = (reply: FastifyReply, status: number, error: string) => reply.code(status).header('cache-control', 'no-store').send({ error });
 
@@ -47,14 +66,33 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
   const origin = new URL(input.publicUrl).origin;
   const buckets = tokenBuckets();
 
-  const grants = new WeakMap<FastifyRequest, TokenGrant>();
+  const senders = new WeakMap<FastifyRequest, Sender>();
 
-  // The token is checked before the body is read, so a request without a working token never costs a 20 MB parse.
+  const checkPerson = async (request: FastifyRequest, reply: FastifyReply, value: string) => {
+    let identity: Identity;
+    try {
+      identity = await input.verifier!.verify(value);
+    } catch (err) {
+      if (!(err instanceof TokenError)) throw err;
+      return refuse(reply.header('www-authenticate', 'Bearer error="invalid_token"'), 401, `the sign-in is not valid (${err.message}): run qa login again`);
+    }
+    if (identity.kind !== 'person') return refuse(reply, 403, 'only a person sends runs with qa login; an agent or an application uses an upload token');
+    const wait = buckets.take(`person:${identity.sub}`, now());
+    if (wait) return refuse(reply.header('retry-after', String(wait)), 429, 'too many runs from you; try again later');
+    const organizations = identity.organizations.filter((o) => ORG.test(o) && rolesIn(identity, o).some((r) => (UPLOAD_ROLES as readonly string[]).includes(r)));
+    if (!organizations.length) {
+      return refuse(reply, 403, 'you are not an editor or admin of DI Quality in any organization; ask an administrator of yours, or use an upload token');
+    }
+    senders.set(request, { kind: 'person', identity, organizations });
+  };
+
+  // The credential is checked before the body is read, so a request without a working one never costs a 20 MB parse.
   const checkToken = async (request: FastifyRequest, reply: FastifyReply) => {
     const header = request.headers.authorization ?? '';
     const value = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!isUploadToken(value)) {
-      return refuse(reply.header('www-authenticate', 'Bearer'), 401, 'send a project upload token: Authorization: Bearer dqu_…');
+      if (input.verifier && value.split('.').length === 3) return checkPerson(request, reply, value);
+      return refuse(reply.header('www-authenticate', 'Bearer'), 401, 'send a project upload token (Authorization: Bearer dqu_…) or sign in with qa login');
     }
     const hash = hashToken(value);
     const wait = buckets.take(hash, now());
@@ -63,11 +101,38 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
     if (!grant) {
       return refuse(reply.header('www-authenticate', 'Bearer error="invalid_token"'), 401, 'the upload token is unknown, revoked or expired');
     }
-    grants.set(request, grant);
+    senders.set(request, { kind: 'token', grant });
+  };
+
+  /** The project a person's run goes to: in the named organization, else the only one of theirs holding that id. */
+  const personGrant = async (request: FastifyRequest, reply: FastifyReply, sender: Extract<Sender, { kind: 'person' }>, slug: string): Promise<UploadGrant | null> => {
+    const named = request.headers[ORGANIZATION_HEADER];
+    const asked = typeof named === 'string' && named.trim() ? named.trim() : null;
+    if (asked !== null && !sender.organizations.includes(asked)) {
+      refuse(reply, 403, `you are not an editor or admin of DI Quality in the organization ${asked.slice(0, 64)}`);
+      return null;
+    }
+    const found = [];
+    for (const org of asked !== null ? [asked] : sender.organizations) {
+      const project = await input.store.project(org, slug);
+      if (project) found.push(project);
+    }
+    if (!found.length) {
+      refuse(reply, 404, asked !== null
+        ? `the organization ${asked} has no project ${slug} (qa.yaml); an editor creates it in DI Quality first`
+        : `no organization where you are an editor or admin has a project ${slug} (qa.yaml); an editor creates it in DI Quality first`);
+      return null;
+    }
+    if (found.length > 1) {
+      refuse(reply, 409, `the project ${slug} is in ${found.map((p) => p.organization).sort().join(', ')}: name one with QA_QUALITY_ORG`);
+      return null;
+    }
+    const p = found[0]!;
+    return { project: { id: p.id, organization: p.organization, slug: p.slug }, tokenId: null, person: sender.identity.name };
   };
 
   app.post('/api/v1/executions', { bodyLimit: MAX_UPLOAD_BYTES, onRequest: checkToken }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const grant = grants.get(request)!;
+    const sender = senders.get(request)!;
     let upload;
     try {
       upload = parseUpload(request.body);
@@ -75,11 +140,21 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
       if (err instanceof UploadError) return refuse(reply, err.status, err.message);
       throw err;
     }
-    if (upload.projectId !== grant.project.slug) {
-      return refuse(reply, 422, `the run belongs to project ${upload.projectId} (qa.yaml), the token to project ${grant.project.slug}`);
+    let grant: UploadGrant;
+    if (sender.kind === 'token') {
+      grant = sender.grant;
+      if (upload.projectId !== grant.project.slug) {
+        return refuse(reply, 422, `the run belongs to project ${upload.projectId} (qa.yaml), the token to project ${grant.project.slug}`);
+      }
+    } else {
+      const found = await personGrant(request, reply, sender, upload.projectId);
+      if (!found) return reply;
+      grant = found;
+      // Who started it is who signed in, whatever the body says.
+      upload.record.startedBy = sender.identity.name;
     }
     const created = await input.store.saveExecution(grant, upload.record, upload.files, upload.criteria, new Date(now()));
-    request.log.info({ project: grant.project.slug, organization: grant.project.organization, created }, 'run received');
+    request.log.info({ project: grant.project.slug, organization: grant.project.organization, created, via: sender.kind }, 'run received');
     const url = `${origin}/o/${grant.project.organization}/p/${grant.project.slug}/e/${encodeURIComponent(upload.record.id)}`;
     return reply.code(created ? 201 : 200).header('cache-control', 'no-store').send({ url });
   });

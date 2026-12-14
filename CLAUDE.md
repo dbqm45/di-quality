@@ -9,9 +9,10 @@ obowiązują, poprawki wspólne dla wszystkich usług trafiają najpierw do szab
 - Zależności w czasie działania: tylko `fastify` i `pg`; nowa zależność tylko z uzasadnieniem w treści commita.
   Kryptografia (JWT, HMAC) na `node:crypto`. Playwright i axe-core tylko w `browser-test/` (własny lockfile).
 - Każda trasa API z danymi: `requireIdentity`, a gdzie trzeba `requireRoleIn` (role w organizacji żądania;
-  `requireRole` tylko dla kont usługowych innych aplikacji). Wyjątek: `POST /api/v1/executions` przyjmuje tylko token
-  wysyłki projektu (`dqu_…`, w bazie SHA-256, sprawdzany w `onRequest` przed odczytem treści); projekt zawsze z
-  tokenu, nigdy z treści żądania. Każda strona z danymi: sesja z `src/web/routes.ts` i
+  `requireRole` tylko dla kont usługowych innych aplikacji). Wyjątek: `POST /api/v1/executions` (poświadczenie w `onRequest`, przed
+  odczytem treści) przyjmuje token wysyłki projektu (`dqu_…`, w bazie SHA-256; projekt zawsze z tokenu, nigdy z treści
+  żądania) albo token dostępu osoby z `qa login` (`di-quality-cli`; tylko osoba, nigdy agent ani konto usługowe;
+  projekt z treści tylko w organizacji, w której osoba ma rolę `editor` albo `admin`). Każda strona z danymi: sesja z `src/web/routes.ts` i
   organizacja z `session.roles`; inna organizacja to 404. Logowanie w przeglądarce tylko dla osoby, nigdy dla agenta
   ani konta usługowego, i bez zakresu `email` (DI3). Każda zmiana z formularza: token formularza sesji i origin z
   `PUBLIC_URL`.

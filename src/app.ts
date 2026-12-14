@@ -16,7 +16,7 @@ export interface AppInput {
   checkDatabase: () => Promise<void>;
   /** The pages for people in a browser (sign-in through the suite, the shell); left out, the service has only its API. */
   web?: Omit<WebInput, 'verifier'>;
-  /** POST /api/v1/executions: runs `qa` sends with a project's upload token; left out, the service takes none. */
+  /** POST /api/v1/executions: runs `qa` sends with a project's upload token or a person's sign-in; left out, none. */
   api?: ApiInput;
   /** Fastify's logger; off in tests. */
   logger?: boolean;
@@ -27,7 +27,7 @@ const BODY_LIMIT = 1024 * 1024;
 /**
  * Builds the service. Kept apart from `server.ts`, so tests drive it with `app.inject()` and no network.
  * Routes: GET /health, GET /api/me (any signed-in identity), POST /api/v1/executions (src/quality/api.ts, an upload
- * token instead of a suite identity) and the pages of src/web/routes.ts.
+ * token or a person's token from qa login) and the pages of src/web/routes.ts.
  * Protect API routes with `requireIdentity` and, where needed, `requireRoleIn`.
  */
 export function buildApp(input: AppInput): FastifyInstance {
@@ -53,7 +53,7 @@ export function buildApp(input: AppInput): FastifyInstance {
 
   app.get('/api/me', { preHandler: requireIdentity(input.verifier) }, async (request) => request.identity);
 
-  if (input.api) executionRoutes(app, input.api);
+  if (input.api) executionRoutes(app, { ...input.api, verifier: input.api.verifier ?? input.verifier });
   if (input.web) webRoutes(app, { ...input.web, verifier: input.verifier });
 
   return app;

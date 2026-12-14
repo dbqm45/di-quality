@@ -314,7 +314,7 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     ]);
     const runs: RunsList = { runs: found.slice(0, RUNS_PER_PAGE), environments, environment: list.environment, page: list.page, hasMore: found.length > RUNS_PER_PAGE };
     return html(reply, status, await shell(ctx, projectBody({
-      org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, tokens, events, now: new Date(now()), publicUrl: origin,
+      org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, tokens, events, now: new Date(now()), publicUrl: origin, issuer: input.issuer,
       retentionDays: input.retentionDays, runs, stories, definition: !!input.definition, ...extra,
     }), [project.name]));
   };
