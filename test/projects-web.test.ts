@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PAGE_CSP } from '../src/web/routes.ts';
+import { PAGE_CSP, REPORT_CSP } from '../src/web/routes.ts';
 import { AUDIENCE, token } from './helpers.ts';
 import { post, send, upload } from './quality-fixtures.ts';
 import { PUBLIC, perOrg, setup, signIn } from './web-fixtures.ts';
@@ -122,4 +122,136 @@ test('only an admin deletes a project, and only with its name typed back', async
   assert.equal(done.statusCode, 303);
   assert.equal(done.headers.location, '/o/acme');
   assert.equal(await admin.store.project('acme', 'shop'), null);
+});
+
+/** A project with a working token, as an editor would set it up. */
+async function withToken(s: Awaited<ReturnType<typeof as>>, slug = 'shop') {
+  await s.form('/o/acme/projects', { name: 'Shop', slug });
+  const created = await s.form(`/o/acme/p/${slug}/tokens`, { label: 'CI', days: '90' });
+  return /QA_QUALITY_TOKEN=(dqu_[A-Za-z0-9_-]{43})/.exec(created.body)![1]!;
+}
+
+test("a project's runs: newest first with outcome, counts and who started them; each leads to its page", async () => {
+  const s = await as({ acme: ['viewer', 'editor'] });
+  const t = await withToken(s);
+  assert.match((await s.page('/o/acme/p/shop')).body, /No runs yet/);
+  assert.equal((await send(s.app, t, upload({ id: 'ex-1', status: 'passed', cases: [{ id: 'a', status: 'passed' }] }))).statusCode, 201);
+  const sent = await send(s.app, t, upload({ id: 'ex-2', finished: '2026-12-14T12:00:00Z' }));
+  assert.equal(JSON.parse(sent.body).url, `${PUBLIC}/o/acme/p/shop/e/ex-2`, 'the address qa gets is the run page');
+  const page = await s.page('/o/acme/p/shop');
+  assert.equal(page.statusCode, 200);
+  assert.ok(page.body.indexOf('/e/ex-2"') < page.body.indexOf('/e/ex-1"'), 'the later run first');
+  assert.match(page.body, /<a href="\/o\/acme\/p\/shop\/e\/ex-2">Successful login<\/a>/);
+  assert.match(page.body, /dis-pill--problem[^"]*">[\s\S]*?Failed/);
+  assert.match(page.body, /dis-pill--ok[^"]*">[\s\S]*?Passed/);
+  assert.match(page.body, /1 passed · 1 failed/);
+  assert.match(page.body, /Ola Nowak/);
+  assert.match(page.body, /CHG-12/);
+  assert.doesNotMatch(page.body, /Older runs|Newer runs|name="env"/, 'one page, one environment: no pager, no filter');
+  assert.doesNotMatch(page.body, /<script|style=/);
+});
+
+test('the runs come 50 to a page and can be narrowed to an environment; a bad query is a 400', async () => {
+  const s = await as({ acme: ['editor'] });
+  const t = await withToken(s);
+  for (let i = 0; i < 51; i++) {
+    const minute = String(i).padStart(2, '0');
+    await send(s.app, t, upload({ id: `ex-${minute}`, environment: i === 0 ? 'prod' : 'qa', finished: `2026-12-14T10:${minute}:00Z` }));
+  }
+  const first = await s.page('/o/acme/p/shop');
+  assert.equal(first.body.match(/\/o\/acme\/p\/shop\/e\/ex-/g)!.length, 50);
+  assert.match(first.body, /<a [^>]*href="\/o\/acme\/p\/shop\?page=2">Older runs/);
+  assert.doesNotMatch(first.body, /Newer runs/);
+  assert.doesNotMatch(first.body, /\/e\/ex-00"/, 'the oldest is on the next page');
+  const second = await s.page('/o/acme/p/shop?page=2');
+  assert.match(second.body, /\/e\/ex-00"/);
+  assert.match(second.body, /<a [^>]*href="\/o\/acme\/p\/shop">Newer runs/);
+  assert.match(first.body, /<select[^>]*name="env"/);
+  assert.match(first.body, /<option value="prod">prod<\/option>/);
+  const prod = await s.page('/o/acme/p/shop?env=prod');
+  assert.equal(prod.body.match(/\/o\/acme\/p\/shop\/e\/ex-/g)!.length, 1);
+  assert.match(prod.body, /<option value="prod" selected>prod<\/option>/);
+  const all = await s.page('/o/acme/p/shop?env=');
+  assert.equal(all.body.match(/\/o\/acme\/p\/shop\/e\/ex-/g)!.length, 50, 'the filter\'s "All" sends an empty value');
+  const none = await s.page('/o/acme/p/shop?env=stage');
+  assert.equal(none.statusCode, 200);
+  assert.match(none.body, /No runs in stage/);
+  for (const q of ['page=0', 'page=abc', 'page=1001', 'env=QA%20x']) {
+    assert.equal((await s.page(`/o/acme/p/shop?${q}`)).statusCode, 400, q);
+  }
+});
+
+test("a run's page: its facts, its test cases with what failed, the criteria it covers, its files; escaped", async () => {
+  const s = await as({ acme: ['viewer'] });
+  const project = await s.store.createProject({ organization: 'acme', slug: 'shop', name: 'Shop', createdBy: 'x' }, new Date());
+  const grant = { tokenId: 0, label: 'CI', project: { id: project.id, organization: 'acme', slug: 'shop' } };
+  const { parseUpload } = await import('../src/quality/model.ts');
+  const body = upload({ id: 'ex-1' }, { context: { repo: 'acme/shop', commit: 'abc1234', change: 'CHG-12', items: ['PAY-125'], started_by: { name: 'Ola <b>Nowak</b>', id: 's-1', kind: 'human' } } });
+  body.results.source.scenario = 'Log in <img src=x>';
+  const u = parseUpload(body);
+  await s.store.saveExecution(grant, u.record, u.files, u.criteria, new Date());
+  const page = await s.page('/o/acme/p/shop/e/ex-1');
+  assert.equal(page.statusCode, 200);
+  assert.equal(page.headers['content-security-policy'], PAGE_CSP);
+  assert.match(page.body, /<h1[^>]*>Log in &lt;img src=x&gt;<\/h1>/);
+  assert.doesNotMatch(page.body, /<img src=x>|<b>Nowak<\/b>|<b>200<\/b>|<script|style=/);
+  assert.match(page.body, /Ola &lt;b&gt;Nowak&lt;\/b&gt;/);
+  assert.match(page.body, /acme\/shop/);
+  assert.doesNotMatch(page.body, /href="https?:/, 'repository and commit are text, never a link out');
+  assert.match(page.body, /login\.wrong-password/);
+  assert.match(page.body, /expected &lt;b&gt;200&lt;\/b&gt;/, 'the failure message');
+  assert.match(page.body, /PAY-124/);
+  assert.match(page.body, /AC-2/);
+  assert.match(page.body, /<a [^>]*href="\/o\/acme\/p\/shop\/e\/ex-1\/report\.html"[^>]*>Open report/);
+  assert.match(page.body, /href="\/o\/acme\/p\/shop\/e\/ex-1\/results\.json"/);
+  assert.match(page.body, /href="\/o\/acme\/p\/shop\/e\/ex-1\/junit\.xml"/);
+  assert.match(page.body, /lead nowhere/);
+  assert.match(page.body, /<a href="\/o\/acme\/p\/shop">← All runs of Shop<\/a>/);
+  const noTags = await s.page('/o/acme/p/shop/e/ex-1');
+  assert.ok(noTags.body.includes('Acceptance criteria'));
+  assert.equal((await s.page('/o/acme/p/shop/e/nope')).statusCode, 404);
+  assert.equal((await s.page('/o/acme/p/shop/e/..%2Fx')).statusCode, 404);
+});
+
+test('the report is served as it came, sandboxed, with no cookie set; the files are downloads', async () => {
+  const s = await as({ acme: ['viewer', 'editor'] });
+  const t = await withToken(s);
+  await send(s.app, t, upload({ id: 'ex-1' }, { junit_xml: undefined }));
+  const report = await s.page('/o/acme/p/shop/e/ex-1/report.html');
+  assert.equal(report.statusCode, 200);
+  assert.equal(report.body, '<!doctype html><html><body><h1>Report</h1></body></html>');
+  assert.match(String(report.headers['content-type']), /^text\/html/);
+  assert.equal(report.headers['content-security-policy'], REPORT_CSP);
+  assert.match(REPORT_CSP, /default-src 'none'/);
+  assert.match(REPORT_CSP, /(^|; )sandbox($|;)/);
+  assert.doesNotMatch(REPORT_CSP, /script-src|allow-/);
+  assert.equal(report.headers['x-content-type-options'], 'nosniff');
+  assert.equal(report.headers['set-cookie'], undefined);
+  assert.equal(report.headers['content-disposition'], undefined, 'opened, not downloaded');
+  const results = await s.page('/o/acme/p/shop/e/ex-1/results.json');
+  assert.equal(results.statusCode, 200);
+  assert.match(String(results.headers['content-type']), /^application\/json/);
+  assert.equal(results.headers['content-disposition'], 'attachment; filename="ex-1-results.json"');
+  assert.equal(JSON.parse(results.body).execution.id, 'ex-1');
+  assert.equal(results.headers['set-cookie'], undefined);
+  const junit = await s.page('/o/acme/p/shop/e/ex-1/junit.xml');
+  assert.equal(junit.statusCode, 404);
+  assert.match(junit.body, /This run has no junit\.xml/);
+  assert.doesNotMatch((await s.page('/o/acme/p/shop/e/ex-1')).body, /junit\.xml"/, 'no link to a file the run does not have');
+  const anon = await s.app.inject({ url: '/o/acme/p/shop/e/ex-1/report.html' });
+  assert.equal(anon.statusCode, 302, 'only after signing in');
+});
+
+test("another organization's runs and reports are 404, even with the same project and run ids", async () => {
+  const s = await as({ acme: ['admin'], globex: [] });
+  const other = await s.store.createProject({ organization: 'globex', slug: 'shop', name: 'Shop', createdBy: 'x' }, new Date());
+  const { parseUpload } = await import('../src/quality/model.ts');
+  const u = parseUpload(upload({ id: 'ex-1' }));
+  await s.store.saveExecution({ tokenId: 0, label: 'CI', project: { id: other.id, organization: 'globex', slug: 'shop' } }, u.record, u.files, u.criteria, new Date());
+  for (const path of ['', '/e/ex-1', '/e/ex-1/report.html', '/e/ex-1/results.json', '/e/ex-1/junit.xml']) {
+    assert.equal((await s.page(`/o/globex/p/shop${path}`)).statusCode, 404, `globex${path}`);
+  }
+  await s.form('/o/acme/projects', { name: 'Shop', slug: 'shop' });
+  assert.equal((await s.page('/o/acme/p/shop/e/ex-1')).statusCode, 404, "acme's shop has no such run");
+  assert.equal((await s.page('/o/acme/p/shop/e/ex-1/report.html')).statusCode, 404);
 });

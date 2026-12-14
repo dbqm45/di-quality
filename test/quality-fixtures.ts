@@ -2,13 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { PUBLIC } from './web-fixtures.ts';
 
 /** A results.json as `qa test` writes it (qa_schemas.results.ExecutionReport, schema_version 1), with overrides. */
-export function results(over: { id?: string; project?: string; environment?: string; status?: string; tags?: string[]; cases?: { id: string; status: string }[] } = {}) {
+export function results(over: { id?: string; project?: string; environment?: string; status?: string; finished?: string; tags?: string[]; cases?: { id: string; status: string }[] } = {}) {
   return {
     schema_version: 1,
     execution: {
       id: over.id ?? 'ex-20261214-0001', project_id: over.project ?? 'shop', specification_id: 'login.successful-login', plan_id: 'plan-1',
       mode: 'fe', category: 'functional', environment: over.environment ?? 'qa', status: over.status ?? 'failed',
-      created_at: '2026-12-14T10:00:00+00:00', started_at: '2026-12-14T10:00:01+00:00', finished_at: '2026-12-14T10:00:31.500000+00:00', rerun_of: null,
+      created_at: '2026-12-14T10:00:00+00:00', started_at: '2026-12-14T10:00:01+00:00', finished_at: over.finished ?? '2026-12-14T10:00:31.500000+00:00', rerun_of: null,
     },
     source: { path: 'scenarios/login.feature', feature: 'Login', scenario: 'Successful login', line: 3, content_hash: `sha256:${'a'.repeat(64)}` },
     tags: over.tags ?? ['smoke', 'PAY-124', 'PAY-124:AC-2'],

@@ -19,6 +19,9 @@ obowiązują, poprawki wspólne dla wszystkich usług trafiają najpierw do szab
   `<script>`, `style=` ani adresu spoza usługi. Każda wartość spoza kodu przez `escape()`. Kształty i stany z klas
   `dis-*` przypiętego `src/web/design/`; własne klasy `dq-*` w `src/web/assets/quality.css`, wartości tylko z tokenów.
   Nowa strona: test w `test/` (`web.test.ts`, `projects-web.test.ts`) i wpis w `browser-test/pages.test.ts` (axe-core, telefon i desktop).
+  Jedyny wyjątek to `report.html` z `qa` (`…/e/<id>/report.html`): oddawany bez zmian, ale z CSP `REPORT_CSP`
+  (`sandbox`, bez skryptów, tylko style w pliku i obrazy/czcionki `data:`), bez ciasteczek i tylko po zalogowaniu z rolą
+  w organizacji; nigdy w ramce stron usługi. Repozytorium i commit przebiegu pokazuj jako tekst, nie odnośnik.
 - Nie wysyłaj żądań pod adres z treści żądania; adresy innych usług tylko z konfiguracji (`OIDC_ISSUER`).
 - Nie loguj tokenów, sekretów, ciasteczek, podpisów ani treści wyników testów.
 - `contract/` i `src/web/design/` to przypięte kopie `dbqm45/di-contract`: nie edytuj ich tutaj; zmiana w

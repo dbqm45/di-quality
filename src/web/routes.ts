@@ -2,9 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TokenError, rolesIn, type Verifier } from '../auth/oidc.ts';
 import { WEB_ASSETS } from './assets.ts';
-import { ConflictError, type QualityStore } from '../quality/store.ts';
-import { DEFAULT_TOKEN_DAYS, MAX_TOKEN_LABEL, TOKEN_DAYS, newUploadToken, projectProblem } from '../quality/model.ts';
-import { ROLES, canEdit, page, projectBody, projectsBody, refusal, signInPage } from './pages.ts';
+import { ConflictError, type QualityStore, type RunFileName } from '../quality/store.ts';
+import { DEFAULT_TOKEN_DAYS, IDENTIFIER, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_DAYS, newUploadToken, projectProblem, runDetails } from '../quality/model.ts';
+import { ROLES, RUNS_PER_PAGE, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, type RunsList } from './pages.ts';
 import type { Session, SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
@@ -61,6 +61,14 @@ function cookie(request: FastifyRequest, name: string): string {
   }
   return '';
 }
+
+/**
+ * The run's report.html is served as it came from CI, so it is not trusted: no script, no request anywhere (its own
+ * inline styles, data: images and fonts only) and `sandbox`, which also takes its origin away, so even a changed file
+ * cannot read the session or call the service. It may not be framed.
+ */
+export const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
+const MAX_RUN_PAGE = 1000;
 
 export const PAGE_CSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -288,23 +296,91 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     return reply.redirect(`/o/${ctx.org}/p/${values.slug}`, 303);
   });
 
-  /** The project page; `extra` carries a token just created or a refusal. */
+  /** The project page; `extra` carries a token just created or a refusal, `list` which page of runs to show. */
   const projectPage = async (ctx: { session: Session; org: string; roles: string[] }, slug: string, reply: FastifyReply, status = 200,
-    extra: { created?: { value: string; label: string; expiresAt: Date }; problem?: string } = {}) => {
+    extra: { created?: { value: string; label: string; expiresAt: Date }; problem?: string } = {}, list: { environment?: string; page: number } = { page: 1 }) => {
     const project = await input.store.project(ctx.org, slug);
     if (!project) return html(reply, 404, refusal('No such project.'));
-    const [tokens, events] = await Promise.all([input.store.tokens(project.id), input.store.events(project.id, 20)]);
+    const [tokens, events, environments, found] = await Promise.all([
+      input.store.tokens(project.id),
+      input.store.events(project.id, 20),
+      input.store.environments(project.id),
+      input.store.runs(project.id, { environment: list.environment, offset: (list.page - 1) * RUNS_PER_PAGE, limit: RUNS_PER_PAGE + 1 }),
+    ]);
+    const runs: RunsList = { runs: found.slice(0, RUNS_PER_PAGE), environments, environment: list.environment, page: list.page, hasMore: found.length > RUNS_PER_PAGE };
     return html(reply, status, await shell(ctx, projectBody({
       org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, tokens, events, now: new Date(now()), publicUrl: origin,
-      retentionDays: input.retentionDays, ...extra,
+      retentionDays: input.retentionDays, runs, ...extra,
     }), [project.name]));
   };
 
   app.get('/o/:org/p/:slug', async (request, reply) => {
     const ctx = await inOrg(request, reply);
     if (!ctx) return reply;
-    return projectPage(ctx, (request.params as { slug: string }).slug, reply);
+    const q = request.query as Record<string, unknown>;
+    const env = typeof q.env === 'string' ? q.env : '';
+    const pageText = typeof q.page === 'string' ? q.page : '1';
+    if ((env && !IDENTIFIER.test(env)) || !/^[1-9]\d{0,3}$/.test(pageText) || Number(pageText) > MAX_RUN_PAGE) {
+      return html(reply, 400, refusal('That is not a page of runs.'));
+    }
+    return projectPage(ctx, (request.params as { slug: string }).slug, reply, 200, {}, { environment: env || undefined, page: Number(pageText) });
   });
+
+  /** The project and the run of a run's address; null after answering 404. */
+  const runOf = async (request: FastifyRequest, reply: FastifyReply, org: string) => {
+    const { slug, id } = request.params as { slug: string; id: string };
+    const project = STABLE_ID.test(id) ? await input.store.project(org, slug) : null;
+    const run = project ? await input.store.run(project.id, id) : null;
+    if (!project || !run) {
+      await html(reply, 404, refusal('No such run. Runs older than the retention period are removed.'));
+      return null;
+    }
+    return { project, run };
+  };
+
+  app.get('/o/:org/p/:slug/e/:id', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    const found = await runOf(request, reply, ctx.org);
+    if (!found) return reply;
+    const { project, run } = found;
+    const [results, criteria, junit, report] = await Promise.all([
+      input.store.runFile(project.id, run.id, 'results.json'),
+      input.store.runCriteria(project.id, run.id),
+      input.store.runFile(project.id, run.id, 'junit.xml'),
+      input.store.runFile(project.id, run.id, 'report.html'),
+    ]);
+    return html(reply, 200, await shell(ctx, runBody({
+      org: ctx.org, project, run, details: runDetails(results), criteria, files: { junit: junit !== null, report: report !== null },
+    }), [project.name, run.scenario ?? run.id]));
+  });
+
+  const FILES: Record<string, { name: RunFileName; type: string; attachment: boolean }> = {
+    'report.html': { name: 'report.html', type: 'text/html; charset=utf-8', attachment: false },
+    'results.json': { name: 'results.json', type: 'application/json', attachment: true },
+    'junit.xml': { name: 'junit.xml', type: 'application/xml', attachment: true },
+  };
+
+  // A run's files, as they came: the report in the sandbox of REPORT_CSP, the rest as downloads. No cookie is set here.
+  for (const [file, kind] of Object.entries(FILES)) {
+    app.get(`/o/:org/p/:slug/e/:id/${file}`, async (request, reply) => {
+      const ctx = await inOrg(request, reply);
+      if (!ctx) return reply;
+      const found = await runOf(request, reply, ctx.org);
+      if (!found) return reply;
+      const bytes = await input.store.runFile(found.project.id, found.run.id, kind.name);
+      if (!bytes) return html(reply, 404, refusal(`This run has no ${file}.`));
+      reply
+        .header('content-type', kind.type)
+        .header('content-security-policy', REPORT_CSP)
+        .header('x-content-type-options', 'nosniff')
+        .header('referrer-policy', 'no-referrer')
+        .header('cross-origin-resource-policy', 'same-origin')
+        .header('cache-control', 'private, no-store');
+      if (kind.attachment) reply.header('content-disposition', `attachment; filename="${found.run.id.replace(/[^a-z0-9_.-]/g, '_')}-${file}"`);
+      return reply.code(200).send(bytes);
+    });
+  }
 
   app.post('/o/:org/p/:slug/tokens', async (request, reply) => {
     const ctx = await changeBy(request, reply);
