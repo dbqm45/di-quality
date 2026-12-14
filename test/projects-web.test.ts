@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PAGE_CSP, REPORT_CSP } from '../src/web/routes.ts';
-import { AUDIENCE, token } from './helpers.ts';
+import { AUDIENCE, ISSUER, token } from './helpers.ts';
 import { post, send, upload } from './quality-fixtures.ts';
 import { PUBLIC, perOrg, setup, signIn } from './web-fixtures.ts';
 import type { DefinitionSource, StoryLookup } from '../src/quality/definition.ts';
@@ -40,7 +40,7 @@ test('the empty list is a Get started guide: an editor creates the project in it
   const editor = (await s.page('/o/acme')).body;
   assert.match(editor, /<h2 class="dis-frame__title">Get started<\/h2>/);
   const steps = [...editor.matchAll(/<li class="dq-step" data-step="(\w+)"><div class="dq-step__head"><h3 class="dq-step__title">([^<]+)<\/h3>/g)].map((m) => `${m[2]} ${m[1]}`);
-  assert.deepEqual(steps, ['1. Create the project next', '2. Create an upload token todo', '3. Run qa test todo']);
+  assert.deepEqual(steps, ['1. Create the project next', '2. Choose how runs get here todo', '3. Run qa test todo']);
   const first = editor.slice(editor.indexOf('data-step="next"'), editor.indexOf('data-step="todo"'));
   assert.match(first, /action="\/o\/acme\/projects"/, 'the form is in step 1');
   assert.doesNotMatch(editor, /New project<\/h2>/, 'no second form beside the guide');
@@ -49,26 +49,29 @@ test('the empty list is a Get started guide: an editor creates the project in it
   assert.doesNotMatch(viewer, /<form method="post" action="\/o\/globex\/projects"/);
 });
 
-test("a project without runs shows its own Get started: the token step follows the tokens, the lines to copy name the project and this service; the first run ends it", async () => {
+test("a project without runs shows its own Get started: lines to copy for qa login and for CI name the project, the suite and this service; the first run ends it", async () => {
   const s = await as({ acme: ['editor'], globex: ['viewer'] });
   await s.form('/o/acme/projects', { name: 'Shop', slug: 'shop-web' });
   const state = (body: string) => [...body.matchAll(/<li class="dq-step" data-step="(\w+)"/g)].map((m) => m[1]);
   const before = (await s.page('/o/acme/p/shop-web')).body;
-  assert.deepEqual(state(before), ['done', 'next', 'todo']);
-  assert.match(before, /href="#upload-tokens"/);
-  assert.match(before, /<section class="dis-frame" id="upload-tokens">/);
+  assert.deepEqual(state(before), ['done', 'next', 'optional']);
   assert.doesNotMatch(before, /How runs get here/);
   assert.match(before, /<pre class="dq-code" tabindex="0" role="region" aria-label="qa.yaml"><code>project:\n  id: shop-web<\/code><\/pre>/);
-  assert.match(before, new RegExp(`export QA_QUALITY_URL=${PUBLIC.replace(/\./g, '\\.')}\nexport QA_QUALITY_TOKEN=&lt;the upload token&gt;\nuv run qa test -c &lt;application folder&gt;\/qa\.yaml`));
-  assert.match(before, /- uses: dbqm45\/qa-platform\/.github\/actions\/qa-test@v0\.2\.4\n  with:\n    quality-url: \$\{\{ vars\.QA_QUALITY_URL \}\}\n    quality-token: \$\{\{ secrets\.QA_QUALITY_TOKEN \}\}/);
-  assert.match(before, /@PAY-124:AC-1/);
   assert.match(before, /uv run qa init --id shop-web &lt;application folder&gt;/);
+  const esc = (t: string) => t.replace(/[.]/g, '\\.');
+  assert.match(before, new RegExp(`export QA_SUITE_ISSUER=${esc(ISSUER)}\nexport QA_QUALITY_URL=${esc(PUBLIC)}\nuv run qa login\nuv run qa test -c &lt;application folder&gt;/qa\\.yaml`));
+  assert.doesNotMatch(before, /QA_QUALITY_TOKEN=&lt;/, 'the laptop needs no token');
+  assert.match(before, /add <code>export QA_QUALITY_ORG=acme<\/code>/);
+  assert.match(before, /- uses: dbqm45\/qa-platform\/.github\/actions\/qa-test@v0\.2\.4\n  with:\n    quality-url: \$\{\{ vars\.QA_QUALITY_URL \}\}\n    quality-token: \$\{\{ secrets\.QA_QUALITY_TOKEN \}\}/);
+  assert.match(before, /Make one in <a href="#upload-tokens">Upload tokens<\/a> below/);
+  assert.match(before, /<section class="dis-frame" id="upload-tokens">/);
+  assert.match(before, /@PAY-124:AC-1/);
 
   const created = (await s.form('/o/acme/p/shop-web/tokens', { label: 'CI', days: '90' })).body;
-  assert.deepEqual(state(created), ['done', 'done', 'next'], 'the token just made counts');
   const token = /QA_QUALITY_TOKEN=(dqu_[A-Za-z0-9_-]{43})/.exec(created)![1]!;
-  assert.doesNotMatch(created.slice(created.indexOf('Get started'), created.indexOf('id="upload-tokens"')), new RegExp(token), 'the guide never repeats the token');
-  assert.deepEqual(state((await s.page('/o/acme/p/shop-web')).body), ['done', 'done', 'next']);
+  const guide = created.slice(created.indexOf('Get started'), created.indexOf('id="upload-tokens"'));
+  assert.match(guide, /The project has a working token/);
+  assert.doesNotMatch(guide, new RegExp(token), 'the guide never repeats the token');
 
   assert.equal((await send(s.app, token, upload({ id: 'ex-1', project: 'shop-web' }))).statusCode, 201);
   const after = (await s.page('/o/acme/p/shop-web')).body;

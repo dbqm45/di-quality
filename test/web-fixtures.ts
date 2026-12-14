@@ -31,7 +31,7 @@ export function setup(over: { accessToken?: string; tokenStatus?: number; apps?:
   const askedApps: string[] = [];
   const app = buildApp({
     version: '0.1.0',
-    verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, serviceClients: ['di-channels'], fetchJwks: async () => JWKS }),
+    verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, serviceClients: ['di-channels'], authorizedParties: ['di-quality-cli'], fetchJwks: async () => JWKS }),
     checkDatabase: async () => {},
     web: {
       issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: over.publicUrl ?? PUBLIC, sessions, fetchImpl, store, retentionDays: 90, now: over.now,

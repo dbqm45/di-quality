@@ -32,8 +32,8 @@ export const upload = (over: Parameters<typeof results>[0] = {}, extra: Record<s
   ...extra,
 });
 
-export const send = (app: FastifyInstance, token: string | null, payload: unknown) =>
-  app.inject({ method: 'POST', url: '/api/v1/executions', headers: token ? { authorization: `Bearer ${token}` } : {}, payload: payload as object });
+export const send = (app: FastifyInstance, token: string | null, payload: unknown, headers: Record<string, string> = {}) =>
+  app.inject({ method: 'POST', url: '/api/v1/executions', headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) }, payload: payload as object });
 
 /** A form as a browser on this origin sends it, with the session's cookie. */
 export const post = (app: FastifyInstance, cookie: string, url: string, fields: Record<string, string>, origin = PUBLIC) =>

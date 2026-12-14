@@ -62,6 +62,15 @@ export interface TokenGrant {
   project: { id: number; organization: string; slug: string };
 }
 
+/**
+ * Who may store a run in a project: an upload token, or a person signed in with `qa login` (an editor or admin of the
+ * project's organization). The project's history names the token or the person.
+ */
+export type UploadGrant = { project: TokenGrant['project'] } & ({ tokenId: number; label: string } | { tokenId: null; person: string });
+
+/** The project history's actor of a run sent with this grant. */
+export const uploaderOf = (grant: UploadGrant): string => (grant.tokenId === null ? grant.person : `token ${grant.label}`);
+
 /** A stored run: what the database keeps of it, and when it came. */
 export interface Run extends ExecutionRecord {
   uploadedAt: Date;
@@ -85,7 +94,7 @@ export interface QualityStore {
   /** The token's grant when it exists, is not revoked and has not expired. */
   tokenGrant(hash: string, now: Date): Promise<TokenGrant | null>;
   /** Stores a run (replacing one with the same id); true when it is new. */
-  saveExecution(grant: TokenGrant, record: ExecutionRecord, files: { name: string; bytes: Buffer }[], criteria: CriterionResult[], now: Date): Promise<boolean>;
+  saveExecution(grant: UploadGrant, record: ExecutionRecord, files: { name: string; bytes: Buffer }[], criteria: CriterionResult[], now: Date): Promise<boolean>;
   events(projectId: number, limit: number): Promise<ProjectEvent[]>;
   /** A project's runs, the newest finished first; `environment` narrows them. */
   runs(projectId: number, query: { environment?: string; offset: number; limit: number }): Promise<Run[]>;
@@ -114,7 +123,7 @@ interface MemoryExecution {
   record: ExecutionRecord;
   files: { name: string; bytes: Buffer }[];
   criteria: CriterionResult[];
-  tokenId: number;
+  tokenId: number | null;
   uploadedAt: Date;
 }
 
@@ -191,9 +200,9 @@ export function memoryQualityStore() {
       const i = executions.findIndex((e) => e.projectId === grant.project.id && e.record.id === record.id);
       if (i >= 0) executions.splice(i, 1);
       executions.push({ projectId: grant.project.id, record, files, criteria, tokenId: grant.tokenId, uploadedAt: now });
-      const t = tokens.find((x) => x.id === grant.tokenId);
+      const t = grant.tokenId === null ? undefined : tokens.find((x) => x.id === grant.tokenId);
       if (t) t.lastUsedAt = now;
-      events.push({ projectId: grant.project.id, kind: 'execution_received', actor: `token ${grant.label}`, subject: record.id, at: now });
+      events.push({ projectId: grant.project.id, kind: 'execution_received', actor: uploaderOf(grant), subject: record.id, at: now });
       return i < 0;
     },
     async events(projectId, limit) {
@@ -459,9 +468,9 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
             [projectId, record.id, criteria.map((x) => x.storyKey), criteria.map((x) => x.criterion), criteria.map((x) => x.testCase), criteria.map((x) => x.status)],
           );
         }
-        await c.query('UPDATE upload_tokens SET last_used_at = $2 WHERE id = $1', [grant.tokenId, now]);
+        if (grant.tokenId !== null) await c.query('UPDATE upload_tokens SET last_used_at = $2 WHERE id = $1', [grant.tokenId, now]);
         await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'execution_received', $2, $3, $4)", [
-          projectId, `token ${grant.label}`, record.id, now,
+          projectId, uploaderOf(grant), record.id, now,
         ]);
         return gone.length === 0;
       });
