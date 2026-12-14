@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/connections-summary.schema.json",
+  "title": "Stan połączeń aplikacji z narzędziami zewnętrznymi (kontrakt suity 0.38.0)",
+  "description": "Odpowiedź aplikacji na GET /api/suite/connections?organization=<alias> od konsoli suity (Admin Console, ekran Connections, krok 1b). Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary aplikacja–konsola, \"<timestamp>.<ścieżka z zapytaniem>\")>, okno 5 minut. Bez sekretu aplikacja tej trasy nie ma (404): połączenia należą do aplikacji, a odpowiedź jest dodatkiem w suicie (decyzja DS2). Nigdy tokenu, adresu z tokenem ani treści z narzędzia.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "organization",
+    "generated_at",
+    "connections"
+  ],
+  "properties": {
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,40}$",
+      "description": "Identyfikator klienta aplikacji w usłudze tożsamości suity, np. di-release."
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji z zapytania."
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "connections": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/connection"
+      }
+    }
+  },
+  "$defs": {
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "state"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "enum": [
+            "github",
+            "jira",
+            "confluence",
+            "figma",
+            "openapi",
+            "slack",
+            "miro"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "not_connected",
+            "error",
+            "expired"
+          ],
+          "description": "`expired`: zgoda wygasła albo została odwołana u dostawcy; `error`: ostatnie pobranie się nie udało."
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "count",
+            "unit"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "repositories",
+                "boards",
+                "projects",
+                "spaces",
+                "files",
+                "apis",
+                "workspaces",
+                "channels"
+              ]
+            }
+          }
+        },
+        "connected_by": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Nazwa do wyświetlenia osoby, która połączyła; bez e-maila (DI3)."
+        },
+        "connected_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "last_fetch_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Krótki opis ostatniego błędu, bez sekretów i bez treści z narzędzia."
+        },
+        "places": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "W ilu miejscach aplikacji (np. przestrzeniach ShipScope) to połączenie istnieje dla tej organizacji."
+        }
+      }
+    }
+  }
+}

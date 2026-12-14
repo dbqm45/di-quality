@@ -3,7 +3,7 @@
   "type": "run.finished",
   "occurred_at": "2026-11-22T09:42:00Z",
   "source": "tf",
-  "contract_version": "0.27.0",
+  "contract_version": "0.38.0",
   "payload": {
     "run": "run-CHG-12-TSK-57-1",
     "change": "CHG-12",

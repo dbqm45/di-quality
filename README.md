@@ -1,64 +1,56 @@
-# di-service-template
+# DI Quality
 
-Szablon repozytorium usługi Delivery Intelligence Suite (krok 13a planu budowy suity, `dbqm45/pdi`
-`docs/plan-budowy-suity.md`). To nie jest produkt: każda nowa usługa suity (pierwsza: `di-identity`, krok 14) powstaje
-z tego repo i dostaje od razu to, co wspólne.
+Usługa DI Quality w Delivery Intelligence Suite: wyniki testów i raporty projektów organizacji, za logowaniem suity.
+Narzędzie wiersza poleceń, które te testy uruchamia (`qa`), żyje w `dbqm45/qa-platform`; plan usługi to
+`docs/plan-quality-service.pl.md` tam (kroki Q0–Q4, decyzje Q-1…Q-7). Repo powstało z `dbqm45/di-service-template`
+0.1.5 i dziedziczy jego zasady (`CLAUDE.md`).
 
-Stos wg decyzji DA4 (`dbqm45/pdi` `docs/decyzje.md`): **TypeScript + Fastify + Postgres**, wzorce z ShipScope;
-Node uruchamia TypeScript wprost (type stripping, Node ≥ 22.18), bez kroku budowania. Hosting: jedna maszyna
-Hetzner Cloud z Docker Compose i Caddy (TLS).
+Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScript wprost (type stripping, Node ≥
+22.18), bez kroku budowania. Na serwerze suity działa z `dbqm45/di-deploy` (obraz `ghcr.io/dbqm45/di-quality`).
 
-## Co jest w szablonie
+## Co jest w wersji 0.1 (krok Q1)
 
 | Część | Pliki | Co daje |
 |---|---|---|
-| Logowanie suity | `src/auth/oidc.ts` | weryfikacja tokenu z usługi tożsamości suity (Keycloak, ADR 17): RS256, klucze z JWKS przez OpenID discovery, `iss`, `aud`, `exp`; tożsamość: `sub`, rodzaj (osoba, agent z właścicielem — DI4, albo usługa — konto usługowe innej aplikacji suity z listy `OIDC_SERVICE_CLIENTS`, ADR 17 §2.4), nazwa, organizacje, role tej aplikacji per organizacja (`organizationRoles`, `rolesIn()`; plan w `dbqm45/di-identity` `docs/plan-role-per-organizacja.md`; role z całego realmu tylko dla kont usługowych innych aplikacji), e-mail tylko gdy token go niesie (DI3); token osoby tylko wtedy, gdy wydano go tej aplikacji (`azp`), bo Keycloak dopisuje do `aud` każdą aplikację, w której osoba ma role |
-| Ochrona tras | `src/app.ts`: `requireIdentity`, `requireRoleIn`, `requireRole`, `requireHuman`, `requireService` | trasa tylko dla zalogowanych, tylko dla ról tej aplikacji w organizacji żądania (`requireRoleIn`; `requireRole` patrzy na role w całym realmie, które mają już tylko konta usługowe innych aplikacji), tylko dla człowieka (zatwierdzanie bramek i decyzji, DI4) albo tylko dla innej aplikacji suity |
-| Zdarzenia suity | `src/events/` | odbiór `POST /api/events` z podpisem `X-DI-Signature` (ten sam schemat co pdi, ShipScope i DI Channels), sprawdzenie koperty wg przypiętego kontraktu, zapis z deduplikacją po `id`; wysyłka `sendEvent` |
-| Baza | `src/db/`, `migrations/` | pula połączeń, migracje SQL `NNN_opis.sql` w transakcjach pod blokadą (wzorzec ShipScope) |
-| Kontrakt | `contract/`, `tools/contract-pin.json`, `tools/sync-contract.ts` | przypięta kopia `dbqm45/di-contract` (dziś 0.16.0), sprawdzana bajt w bajt w CI |
-| CI | `.github/workflows/ci.yml` | tytuł PR (Conventional Commits), typy, testy z Postgresem, kopia kontraktu, budowa obrazu |
-| Wydania | `.github/workflows/release.yml`, `scripts/` | wersja z Conventional Commits po każdym scaleniu, `CHANGELOG.md`, tag `vX.Y.Z`, GitHub Release (RELEASING.md); obraz po teście (start, migracja, `/health`) w `ghcr.io/<właściciel>/<repo>` jako `:latest`, `:sha-<commit>` i `:X.Y.Z` |
-| Wdrożenie | `Dockerfile`, `compose.yaml`, `Caddyfile` | usługa, Postgres i Caddy na jednej maszynie |
-| Instrukcje dla agentów | `CLAUDE.md` | zasady pracy w repo usługi |
+| Logowanie w przeglądarce | `src/web/routes.ts`, `src/web/sessions.ts`, `migrations/001_sessions.sql` | `GET /login` → usługa tożsamości suity (klient poufny `di-quality`, code flow z PKCE, zakres `openid profile organization:*`, bez e-maila — DI3), `GET /callback` sprawdza token dostępu weryfikatorem szablonu; wejdzie tylko osoba (nigdy agent ani konto usługowe) i tylko do organizacji, w których token daje jej rolę DI Quality (`viewer`, `editor`, `admin`); sesja w bazie (tylko SHA-256 ciasteczka `dq_session`, 12 godzin), wylogowanie `POST /logout` z tokenem formularza i z tego originu |
+| Strony | `src/web/pages.ts`, `src/web/assets.ts`, `src/web/assets/quality.css` | powłoka suity (`dis-shell`: panel boczny z organizacją i osobą, pasek z okruszkami), strona logowania, odmowy, pusta lista projektów `GET /o/<organizacja>`; bez skryptów, CSP `default-src 'none'`, arkusz, czcionki Inter i znaki aplikacji z `/assets/` |
+| Wygląd suity | `src/web/design/`, `tools/design-pin.json`, `tools/sync-design.ts` | przypięta kopia `design/` z `dbqm45/di-contract` (tokeny, klasy `dis-*`, ikony, znaki, czcionki), sprawdzana w CI (`npm run design:check`) |
+| Przełącznik aplikacji | `src/web/suite-apps.ts` | aplikacje osoby w organizacji z usługi tożsamości (`GET /api/suite/applications`, kontrakt 0.38.0) tokenem `client_credentials` klienta `di-quality` (rola `di-identity:applications-reader`); 5 minut w pamięci, błąd minutę, nigdy nie przerywa strony |
+| API | `src/app.ts` | `GET /health` (wersja i stan bazy), `GET /api/me` (token suity); ochrona tras z szablonu: `requireIdentity`, `requireRoleIn`, `requireHuman`, `requireService` |
+| Kontrakt | `contract/`, `tools/contract-pin.json` | przypięta kopia `dbqm45/di-contract` 0.38.0 |
+| Testy | `test/`, `browser-test/` | `node:test` z fałszywą usługą tożsamości; strony w Chromium z axe-core (WCAG 2.2 AA), bez przewijania w bok na telefonie, zrzuty ekranu jako artefakt CI |
 
-Trasy szablonu: `GET /health` (wersja i stan bazy), `GET /api/me` (zalogowana osoba), `POST /api/events`.
-
-## Nowa usługa z szablonu
-
-1. Utwórz repo z szablonu (GitHub: „Use this template”; repo szablonu musi mieć włączone „Template repository”
-   w ustawieniach) z nazwą `di-<nazwa>`.
-2. W `package.json`: `name`, `description`, `version` `0.1.0`; w `CHANGELOG.md` pierwszy wpis tej usługi.
-3. W usłudze tożsamości: klient OIDC o identyfikatorze usługi (np. `di-release`) z mapperem audience, żeby token
-   miał ten identyfikator w `aud`; role aplikacji jako role klienta. Ten identyfikator wpisz w `OIDC_AUDIENCE`.
-4. Jeśli usługa wysyła zdarzenia: dopisz ją do `source` w `contract/event.schema.json` **w `di-contract`** (nowa
-   wersja kontraktu), potem podnieś przypięcie tutaj (`tools/contract-pin.json`, `npm run contract:sync`).
-5. Dopisz usługę do `suite.yaml` w `di-contract` (wersja z `package.json`, przypięcie `tools/contract-pin.json`,
-   rodzaj `json-version`).
-6. Usuń z `src/app.ts` trasy, których usługa nie potrzebuje, i dopisz własne; nowe tabele jako kolejne migracje.
+Projekty, tokeny wysyłki i przyjmowanie wyników z `qa test` to krok Q2, raport i kryteria — Q3, statusy w DI
+Definition — Q4.
 
 ## Uruchomienie lokalne
 
+Potrzebny jest Postgres i lokalna usługa tożsamości (`dbqm45/di-identity`, realm `suite` na porcie 8180) z klientem
+`di-quality`, którego adres powrotu obejmuje `http://localhost:3000/callback`.
+
 ```sh
 npm ci
-cp .env.example .env          # uzupełnij DI_EVENTS_SECRET; OIDC_ISSUER na lokalny Keycloak
+cp .env.example .env          # OIDC_ISSUER, OIDC_CLIENT_SECRET, PUBLIC_URL=http://localhost:3000
 docker run -d --name pg -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -p 5432:5432 postgres:16-alpine
-npm start                     # migracje przy starcie, potem http://127.0.0.1:3000/health
+npm start                     # migracje przy starcie, potem http://localhost:3000/
 ```
 
-Testy: `npm test` (test bazy uruchamia się, gdy ustawione jest `TEST_DATABASE_URL`), typy: `npm run typecheck`.
+Testy: `npm test` (test bazy uruchamia się, gdy ustawione jest `TEST_DATABASE_URL`), typy: `npm run typecheck`,
+strony w przeglądarce: `npm ci --prefix browser-test && npm test --prefix browser-test` (`CHROMIUM_PATH` wskazuje
+lokalną przeglądarkę).
 
-## Wdrożenie (Hetzner Cloud)
+## Wdrożenie
 
-Na maszynie z Dockerem: sklonuj repo usługi, utwórz `.env` z `.env.example` (`SERVICE_DOMAIN`, `POSTGRES_PASSWORD`,
-`OIDC_*`, `DI_EVENTS_SECRET`), skieruj domenę na adres maszyny i uruchom `docker compose up -d --build`. Caddy
-pobiera certyfikat TLS sam. Kopie zapasowe bazy, aktualizacje systemu i monitoring są po naszej stronie (ADR 17 §5);
-procedura dla pierwszej usługi powstanie w kroku 14.
+Na serwerze suity usługę uruchamia `dbqm45/di-deploy`: obraz z tagiem `DI_QUALITY_TAG`, domena `QUALITY_DOMAIN`,
+własna rola w Postgresie, `env/quality.env`. W DI Identity klient `di-quality` dostaje adres powrotu
+(`REDIRECT_DI_QUALITY`), adres strony do przełącznika (`APP_URL_DI_QUALITY`) i rolę
+`di-identity:applications-reader` dla swojego konta usługowego. `compose.yaml` i `Caddyfile` w tym repo służą do
+uruchomienia usługi osobno na jednej maszynie.
 
-## Czego szablon nie robi (świadomie)
+## Czego wersja 0.1 nie robi (świadomie)
 
-- Nie waliduje treści (`payload`) zdarzeń: każda usługa sprawdza typy, które obsługuje, wg `$defs` schematu.
-- Nie ma interfejsu użytkownika ani sesji w przeglądarce: logowanie w przeglądarce (przekierowanie do Keycloak)
-  dochodzi w usłudze, która ma UI.
-- Nie wybiera kanału dostarczania zdarzeń z kolejką i ponowieniami: `sendEvent` wysyła raz, a odbiorca
-  deduplikuje po `id`, więc ponowienie po stronie nadawcy jest bezpieczne.
+- Nie przyjmuje jeszcze wyników testów ani nie pokazuje raportów (Q2, Q3).
+- Logowanie w toku (stan i weryfikator PKCE) trzyma w pamięci procesu: usługa działa w jednej instancji; restart
+  w trakcie logowania wymaga ponownego kliknięcia „Sign in”.
+- Nie odbiera zdarzeń suity: przyjmowanie podpisanych zdarzeń z szablonu usunięto, bo DI Quality nie ma ich jeszcze
+  w kontrakcie jako odbiorca; wróci, gdy będzie potrzebne.

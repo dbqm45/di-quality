@@ -4,8 +4,8 @@ import { createVerifier, discoveryJwks } from './auth/oidc.ts';
 import { loadConfig } from './config.ts';
 import { createPool } from './db/pool.ts';
 import { runMigrations } from './db/migrate.ts';
-import { loadVocabulary } from './events/envelope.ts';
-import { postgresEventStore } from './events/store.ts';
+import { postgresSessionStore } from './web/sessions.ts';
+import { suiteApps } from './web/suite-apps.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const config = loadConfig(process.env, version);
@@ -21,11 +21,19 @@ const app = buildApp({
     serviceClients: config.oidcServiceClients,
     fetchJwks: discoveryJwks(config.oidcIssuer),
   }),
-  eventsSecret: config.eventsSecret,
-  vocabulary: loadVocabulary(),
-  events: postgresEventStore(pool),
   checkDatabase: async () => {
     await pool.query('SELECT 1');
+  },
+  web: {
+    issuer: config.oidcIssuer,
+    clientId: config.oidcAudience,
+    clientSecret: config.oidcClientSecret,
+    publicUrl: config.publicUrl,
+    sessions: postgresSessionStore(pool),
+    suiteApps: suiteApps(
+      { issuer: config.oidcIssuer, clientId: config.oidcAudience, clientSecret: config.oidcClientSecret },
+      { log: (reason) => app.log.warn({ reason }, 'the suite app switcher could not read the applications list') },
+    ),
   },
   logger: true,
 });

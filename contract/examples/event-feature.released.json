@@ -3,7 +3,7 @@
   "type": "feature.released",
   "occurred_at": "2026-10-23T10:00:00Z",
   "source": "shipscope",
-  "contract_version": "0.27.0",
+  "contract_version": "0.38.0",
   "payload": {
     "change": "CHG-12",
     "tasks": [

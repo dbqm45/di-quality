@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/operating-model.schema.json",
+  "title": "Model operacyjny organizacji (kontrakt suity 0.38.0)",
+  "description": "Kto decyduje przy każdym typie decyzji i kto go zastępuje (N1, plan budowy suity §3b; AC3). Właścicielem jest DI Decision (pdi, `operating-model.yaml` w rejestrze); konsola suity czyta i zmienia go przez API pdi i nie trzyma kopii. Korzeń to model (`$defs.model`); `$defs.state` to odpowiedź pdi na GET i PUT /api/suite/operating-model?organization=<alias>, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary pdi–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu pdi tych tras nie ma (404). Poza schematem: zastępca nigdy nie jest decydentem tej samej reguły (reguła typu dziedziczy brakujące pola z domyślnej).",
+  "$ref": "#/$defs/model",
+  "$defs": {
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decider"
+      ],
+      "properties": {
+        "updated_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Czas ostatniej zmiany (UTC), nadawany przez pdi przy zapisie; służy do wykrycia równoległej zmiany."
+        },
+        "deputy_after_deadline": {
+          "type": "boolean",
+          "description": "Czy zastępca może decydować od terminu pozycji (domyślnie true)."
+        },
+        "decider": {
+          "$ref": "#/$defs/person",
+          "description": "Decydent typu."
+        },
+        "deputy": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/person"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Zastępca; w regule typu `null` = typ bez zastępcy, brak pola = jak domyślnie. Zawsze inna osoba niż decydent tej reguły."
+        },
+        "deputy_protected": {
+          "type": "boolean",
+          "description": "Czy zastępca może decydować przy typie chronionym (contract.json autonomy.protected_types)."
+        },
+        "service_owner": {
+          "enum": [
+            "inform",
+            "may"
+          ],
+          "description": "Właściciel usługi z katalogu (0.33.0): `inform` — tylko do wiadomości, `may` — może zatwierdzić (nigdy przy typie chronionym)."
+        },
+        "business_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Termin w dniach roboczych, gdy inny niż domyślny odbiorcy (OM1)."
+        },
+        "types": {
+          "type": "object",
+          "maxProperties": 100,
+          "description": "Wyjątki per typ decyzji (`gate.b3`, `triage`, …): tylko pola, które typ zmienia.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$",
+            "maxLength": 80
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/rule"
+          }
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "id"
+      ],
+      "description": "Osoba: nazwa do wyświetlenia i `id` = `sub` w usłudze tożsamości suity (bez e-maila, DI3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decider": {
+          "$ref": "#/$defs/person",
+          "description": "Decydent typu."
+        },
+        "deputy": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/person"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Zastępca; w regule typu `null` = typ bez zastępcy, brak pola = jak domyślnie. Zawsze inna osoba niż decydent tej reguły."
+        },
+        "deputy_protected": {
+          "type": "boolean",
+          "description": "Czy zastępca może decydować przy typie chronionym (contract.json autonomy.protected_types)."
+        },
+        "service_owner": {
+          "enum": [
+            "inform",
+            "may"
+          ],
+          "description": "Właściciel usługi z katalogu (0.33.0): `inform` — tylko do wiadomości, `may` — może zatwierdzić (nigdy przy typie chronionym)."
+        },
+        "business_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Termin w dniach roboczych, gdy inny niż domyślny odbiorcy (OM1)."
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization",
+        "model",
+        "editable",
+        "types",
+        "history"
+      ],
+      "description": "Odpowiedź pdi na GET i na udany PUT.",
+      "properties": {
+        "organization": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "model": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/model"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model; `null`, gdy go nie ma (decyduje każdy z rolą editor albo admin)."
+        },
+        "editable": {
+          "type": "boolean",
+          "description": "Czy konsola może zmienić model (fałsz: plik zarządzany gdzie indziej albo zły plik)."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Krótki powód, gdy `editable` fałsz; napisany przez pdi, nigdy treść pliku."
+        },
+        "types": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "Znane typy decyzji (podpowiedzi w formularzu; inne nazwy też wolno).",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$",
+            "maxLength": 80
+          }
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Ostatnie zmiany, najnowsze pierwsze; bez treści pliku przed i po.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "by",
+              "what"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+              },
+              "by": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Nazwa autora."
+              },
+              "what": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "base",
+        "by",
+        "what"
+      ],
+      "description": "Treść PUT: cały nowy model, `updated_at` modelu, który osoba widziała (`null`, gdy go nie było), autor z sesji konsoli i opis zmiany. Odmowy: 409 (`base` nieaktualny), 422 (model zły; `{problems: [..]}`), 403 (`editable` fałsz).",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "base": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by": {
+          "$ref": "#/$defs/person"
+        },
+        "what": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    }
+  }
+}

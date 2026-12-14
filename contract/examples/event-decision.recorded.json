@@ -3,7 +3,7 @@
   "type": "decision.recorded",
   "occurred_at": "2026-10-27T12:00:00Z",
   "source": "ci_for_sdlc",
-  "contract_version": "0.27.0",
+  "contract_version": "0.38.0",
   "payload": {
     "decision_type": "finding.auto_close",
     "ref": "PAY-12/COV-001",
@@ -38,6 +38,7 @@
       "reason": "Zakres dotyka bezpieczeństwa płatności; zespół nie powinien rozstrzygać sam.",
       "at": "2026-11-26T09:30:00Z"
     },
+    "authority": "escalation",
     "drafted_by": "ai",
     "draft_edited": false,
     "evidence": [

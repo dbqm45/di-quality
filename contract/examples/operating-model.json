@@ -1,0 +1,22 @@
+{
+  "updated_at": "2026-12-08T09:00:00Z",
+  "decider": {
+    "name": "Ola Nowak",
+    "id": "4f1c2a7e-0b1d-4c8e-9a51-2d3e4f5a6b7c"
+  },
+  "deputy": {
+    "name": "Marek Wiśniewski",
+    "id": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+  },
+  "deputy_after_deadline": true,
+  "types": {
+    "gate.b3": {
+      "deputy": null,
+      "business_days": 5,
+      "service_owner": "may"
+    },
+    "gate.b5": {
+      "deputy_protected": true
+    }
+  }
+}

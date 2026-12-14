@@ -10,14 +10,16 @@ export interface Config {
   databaseSsl: boolean;
   /** Issuer of the suite identity service (Keycloak realm), e.g. https://id.example.com/realms/suite. */
   oidcIssuer: string;
-  /** This service's client id in the identity service; tokens must name it in `aud`. */
+  /** This service's client id in the identity service (di-quality); tokens must name it in `aud`. */
   oidcAudience: string;
+  /** The secret of that confidential client: the browser sign-in and the app switcher's service token. */
+  oidcClientSecret: string;
   /** Other clients whose person tokens are accepted (OIDC_AUTHORIZED_PARTIES, comma-separated). */
   oidcAuthorizedParties: string[];
   /** Suite applications whose service accounts may call this service (OIDC_SERVICE_CLIENTS, comma-separated). */
   oidcServiceClients: string[];
-  /** Shared secret for signed events between suite services (X-DI-Signature). */
-  eventsSecret: string;
+  /** The service's public address, e.g. https://quality.example.com; the identity service sends people back to /callback. */
+  publicUrl: string;
   /** Version reported by GET /health. */
   version: string;
 }
@@ -30,15 +32,26 @@ const required = (env: NodeJS.ProcessEnv, name: string): string => {
   return value;
 };
 
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//;
+const list = (value: string | undefined) => (value ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.0'): Config {
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new ConfigError('PORT must be a port number');
   const issuer = required(env, 'OIDC_ISSUER').replace(/\/+$/, '');
-  if (!/^https:\/\//.test(issuer) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(`${issuer}/`)) {
+  if (!/^https:\/\//.test(issuer) && !LOCAL.test(`${issuer}/`)) {
     throw new ConfigError('OIDC_ISSUER must be an https:// address (http:// only for localhost)');
   }
-  const eventsSecret = required(env, 'DI_EVENTS_SECRET');
-  if (eventsSecret.length < 32) throw new ConfigError('DI_EVENTS_SECRET must have at least 32 characters');
+  const publicUrl = required(env, 'PUBLIC_URL').replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(publicUrl);
+  } catch {
+    throw new ConfigError('PUBLIC_URL must be an address like https://quality.example.com');
+  }
+  if ((!/^https:\/\//.test(publicUrl) && !LOCAL.test(`${publicUrl}/`)) || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username) {
+    throw new ConfigError('PUBLIC_URL must be the https:// origin of the service, without a path (http:// only for localhost)');
+  }
   return {
     port,
     host: env.HOST?.trim() || '127.0.0.1',
@@ -46,9 +59,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     databaseSsl: env.DATABASE_SSL !== 'false',
     oidcIssuer: issuer,
     oidcAudience: required(env, 'OIDC_AUDIENCE'),
-    oidcAuthorizedParties: (env.OIDC_AUTHORIZED_PARTIES ?? '').split(',').map((p) => p.trim()).filter(Boolean),
-    oidcServiceClients: (env.OIDC_SERVICE_CLIENTS ?? '').split(',').map((p) => p.trim()).filter(Boolean),
-    eventsSecret,
+    oidcClientSecret: required(env, 'OIDC_CLIENT_SECRET'),
+    oidcAuthorizedParties: list(env.OIDC_AUTHORIZED_PARTIES),
+    oidcServiceClients: list(env.OIDC_SERVICE_CLIENTS),
+    publicUrl: parsed.origin,
     version,
   };
 }

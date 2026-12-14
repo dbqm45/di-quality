@@ -1,0 +1,32 @@
+{
+  "app": "di-release",
+  "organization": "ck-global",
+  "generated_at": "2026-12-01T10:00:00Z",
+  "connections": [
+    {
+      "tool": "github",
+      "state": "connected",
+      "scope": {
+        "count": 12,
+        "unit": "repositories"
+      },
+      "connected_by": "Marek",
+      "connected_at": "2026-11-02T09:14:00Z",
+      "last_fetch_at": "2026-12-01T09:56:00Z",
+      "places": 2
+    },
+    {
+      "tool": "jira",
+      "state": "error",
+      "scope": {
+        "count": 4,
+        "unit": "boards"
+      },
+      "connected_by": "Anna",
+      "connected_at": "2026-11-03T12:00:00Z",
+      "last_fetch_at": "2026-12-01T08:40:00Z",
+      "error": "Atlassian answered 401: the consent may have been revoked",
+      "places": 1
+    }
+  ]
+}

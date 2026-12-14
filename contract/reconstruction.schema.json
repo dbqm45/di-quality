@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/pdi/contract/reconstruction.schema.json",
-  "title": "Eksport rekonstrukcji z kodu (kontrakt suity 0.27.0)",
+  "title": "Eksport rekonstrukcji z kodu (kontrakt suity 0.38.0)",
   "description": "reconstruction.json obok rules.md, requirements.md i domain.md: te same treści z dowodami plik:linia. Źródło „stanu obecnego” dla narzędzi (np. ci_for_sdlc). Identyfikator pozycji jest stały, gdy przesuwają się linie; zmienia się, gdy zmienia się treść. W kontrakcie od 0.8.0 (przeniesiony z tf bez zmian pól; format tf-reconstruction, wersja 1).",
   "type": "object",
   "additionalProperties": false,

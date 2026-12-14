@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { chromium, type Browser, type Page } from 'playwright';
+import { SESSION_COOKIE } from '../src/web/routes.ts';
+import { setup, signIn } from '../test/web-fixtures.ts';
+
+/**
+ * DI Quality's pages in Chromium: the real routes on 127.0.0.1 with the fakes of the unit tests, every page at a
+ * desktop and a phone width. Each page must pass axe-core's WCAG 2.2 A and AA rules (contrast included), scroll only
+ * vertically and log no console error (a CSP refusal is one). A screenshot of each lands in browser-test/screenshots/,
+ * which CI keeps as an artifact.
+ */
+
+const SHOTS = new URL('./screenshots/', import.meta.url);
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const VIEWPORTS = { desktop: { width: 1360, height: 900 }, phone: { width: 390, height: 844 } } as const;
+
+let browser: Browser;
+let base = '';
+let session = '';
+const stop: (() => Promise<unknown>)[] = [];
+
+before(async () => {
+  mkdirSync(SHOTS, { recursive: true });
+  const t = setup({ apps: { organization: 'acme', applications: [
+    { app: 'di-admin', name: 'Admin Console', url: 'https://identity.example.test/admin', access: true },
+    { app: 'di-release', name: 'DI Release', url: 'https://release.example.test/', access: true },
+    { app: 'di-decision', name: 'DI Decision', url: 'https://decision.example.test/', access: true },
+    { app: 'di-definition', name: 'DI Definition', url: 'https://definition.example.test/', access: false },
+    { app: 'di-quality', name: 'DI Quality', url: 'https://quality.example.test/', access: true },
+    { app: 'di-channels', name: 'DI Channels', url: null, access: true },
+  ] } });
+  session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
+  await t.app.listen({ host: '127.0.0.1', port: 0 });
+  base = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+  stop.push(() => t.app.close());
+  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  stop.push(() => browser.close());
+});
+
+after(async () => {
+  for (const s of stop.reverse()) await s();
+});
+
+/** Opens a page, collecting console errors and the requests that failed. */
+async function open(path: string, cookie: string | null, viewport: (typeof VIEWPORTS)[keyof typeof VIEWPORTS]): Promise<{ page: Page; errors: string[]; status: number }> {
+  const context = await browser.newContext({ viewport, ...(cookie ? { extraHTTPHeaders: { cookie } } : {}) });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('requestfailed', (r) => errors.push(`${r.url()}: ${r.failure()?.errorText}`));
+  const res = await page.goto(base + path, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+  return { page, errors, status: res?.status() ?? 0 };
+}
+
+interface Violation { id: string; impact: string | null; help: string; nodes: { target: string[] }[] }
+
+/** axe-core runs through the DevTools protocol, so the page's CSP (no script at all) stays as it is. */
+async function axe(page: Page): Promise<Violation[]> {
+  await page.evaluate(AXE);
+  return page.evaluate(async () => {
+    const run = (globalThis as unknown as { axe: { run: (ctx: Document, opts: unknown) => Promise<{ violations: Violation[] }> } }).axe.run;
+    const r = await run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'] });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target })) }));
+  });
+}
+
+const PAGES: { name: string; path: string; signedIn: boolean; status?: number; open?: string }[] = [
+  { name: 'sign-in', path: '/', signedIn: false },
+  { name: 'projects', path: '/o/acme', signedIn: true },
+  { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar details.dis-menu-pop > summary' },
+  { name: 'refused', path: '/o/initech', signedIn: true, status: 404 },
+];
+
+for (const p of PAGES) {
+  for (const [size, viewport] of Object.entries(VIEWPORTS)) {
+    test(`${p.name} (${size}): WCAG 2.2 AA, no horizontal scrolling, no console error`, async () => {
+      const { page, errors, status } = await open(p.path, p.signedIn ? session : null, viewport);
+      try {
+        assert.equal(status, p.status ?? 200);
+        if (p.open) await page.locator(p.open).click();
+        await page.screenshot({ path: new URL(`${p.name}-${size}.png`, SHOTS).pathname, fullPage: true });
+        // A refusal's own status is logged by Chromium as a failed load; anything else is an error.
+        assert.deepEqual(errors.filter((e) => !(p.status && e.includes(`status of ${p.status}`))), []);
+        const width = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+        assert.ok(width.scroll <= width.client, `the page scrolls sideways: ${width.scroll}px in ${width.client}px`);
+        const violations = await axe(page);
+        assert.deepEqual(violations.map((v) => `${v.id} (${v.impact}): ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`), []);
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+}
+
+test('phone: the menu folds under the Menu button and opens with a click', async () => {
+  const { page, errors } = await open('/o/acme', session, VIEWPORTS.phone);
+  try {
+    const projects = page.locator('.dis-sidebar a.dis-snav', { hasText: 'Projects' });
+    const button = page.locator('label.dis-menu-button');
+    assert.equal(await projects.isVisible(), false, 'folded at first');
+    await button.click();
+    assert.equal(await projects.isVisible(), true, 'open after a click');
+    assert.deepEqual((await axe(page)).map((v) => v.id), []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.context().close();
+  }
+});

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/service-catalog.schema.json",
+  "title": "Katalog usług i właścicieli organizacji (kontrakt suity 0.38.0)",
+  "description": "AN4 (plan budowy suity §3c): jedna lista usług organizacji — usługa → właściciel → zależności → repozytoria. Czytają ją DI Channels (komu wysłać pytanie: N5, „jesteś pytany” z własności), DI Release (lista usług i ich rodzaj) i DI Decision (zatwierdzający dla zmiany w usłudze). Nazwa usługi to ta sama nazwa komponentu co w `applies_to.components` decyzji, więc decyzję przypiętą do komponentu da się połączyć z właścicielem. Osoby tylko z nazwą i identyfikatorem w usłudze tożsamości suity, nigdy z e-mailem (DI3). Zależności i unikalność nazw sprawdza `tools/check_contract.py` (`catalog_problems`), bo JSON Schema ich nie wyraża.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "organization",
+    "updated_at",
+    "services"
+  ],
+  "properties": {
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji w usłudze tożsamości suity (jak w `connections-summary`)."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy katalog ostatnio zmieniono (UTC)."
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/service"
+      },
+      "description": "Usługi organizacji; nazwy unikalne, zależności tylko do usług z tej listy."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Nazwa usługi w kształcie `applies_to.components` decyzji, np. `document-processing`."
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Osoba: nazwa do wyświetlenia i, gdy jest, `sub` w usłudze tożsamości suity. Bez e-maila (DI3). Agent nie jest właścicielem usługi (DI4: odpowiada człowiek).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "`sub` osoby w usłudze tożsamości suity; po nim aplikacje kierują wiadomości. Bez niego osoba jest tylko podpisem."
+        }
+      }
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+          "description": "Repozytorium `właściciel/nazwa` (GitHub), jak `subject.repo` w `tests.completed`."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\*?]+$",
+          "description": "W repozytorium z wieloma usługami: katalog usługi względem korzenia, bez wzorców (np. `services/document-processing`); brak = całe repozytorium."
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "owner"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nazwa do wyświetlenia, np. „Document processing”."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Jedno–dwa zdania: co usługa robi dla użytkownika."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "frontend",
+            "backend",
+            "worker",
+            "library",
+            "data",
+            "other"
+          ],
+          "description": "Rodzaj usługi; DI Release ostrzega „FE on, BE off” tylko między `frontend` i `backend` (jak `service_role` w ShipScope)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "deprecated"
+          ],
+          "default": "active",
+          "description": "`deprecated`: usługa wygaszana; pytania dalej idą do właściciela. Usługi wyłączonej nie ma w katalogu."
+        },
+        "owner": {
+          "$ref": "#/$defs/person",
+          "description": "Jedna osoba odpowiedzialna za usługę (zasada 1 z §3b: decyduje jedna, nazwana osoba). Do niej idzie pytanie „jesteś pytany” z własności i zatwierdzenie zmiany w usłudze, gdy operating model nie wskazuje innej osoby."
+        },
+        "deputy": {
+          "$ref": "#/$defs/person",
+          "description": "Zastępca właściciela: dostaje sprawę, gdy właściciel milczy (zasada 7 z §3b) albo jest nieobecny."
+        },
+        "team": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nazwa zespołu, który utrzymuje usługę; tylko do wyświetlenia i grupowania, nie do powiadomień (§3b, zasada 2: powiadomienie wynika z roli w sprawie, nie z bycia w zespole)."
+        },
+        "repos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/repo"
+          },
+          "description": "Gdzie jest kod usługi. Brak = usługa bez własnego kodu (np. kupiona)."
+        },
+        "depends_on": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "Usługi tej organizacji, z których ta korzysta (nazwy z tego katalogu, bez siebie samej). Właściciel zależności to kandydat do „jesteś pytany”, gdy zmiana rusza jej interfejs."
+        }
+      }
+    }
+  }
+}
