@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.5] - 2026-12-14
+
+### Added
+
+- **api:** accept runs from a person signed in with qa login (#6)
+
 ## [0.1.4] - 2026-12-14
 
 ### Added
