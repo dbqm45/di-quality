@@ -8,7 +8,7 @@ Narzędzie wiersza poleceń, które te testy uruchamia (`qa`), żyje w `dbqm45/q
 Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScript wprost (type stripping, Node ≥
 22.18), bez kroku budowania. Na serwerze suity działa z `dbqm45/di-deploy` (obraz `ghcr.io/dbqm45/di-quality`).
 
-## Co jest w wersji 0.1 (krok Q1)
+## Co jest w wersji 0.2 (kroki Q1–Q2)
 
 | Część | Pliki | Co daje |
 |---|---|---|
@@ -16,12 +16,17 @@ Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScr
 | Strony | `src/web/pages.ts`, `src/web/assets.ts`, `src/web/assets/quality.css` | powłoka suity (`dis-shell`: panel boczny z organizacją i osobą, pasek z okruszkami), strona logowania, odmowy, pusta lista projektów `GET /o/<organizacja>`; bez skryptów, CSP `default-src 'none'`, arkusz, czcionki Inter i znaki aplikacji z `/assets/` |
 | Wygląd suity | `src/web/design/`, `tools/design-pin.json`, `tools/sync-design.ts` | przypięta kopia `design/` z `dbqm45/di-contract` (tokeny, klasy `dis-*`, ikony, znaki, czcionki), sprawdzana w CI (`npm run design:check`) |
 | Przełącznik aplikacji | `src/web/suite-apps.ts` | aplikacje osoby w organizacji z usługi tożsamości (`GET /api/suite/applications`, kontrakt 0.38.0) tokenem `client_credentials` klienta `di-quality` (rola `di-identity:applications-reader`); 5 minut w pamięci, błąd minutę, nigdy nie przerywa strony |
+| Projekty | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/store.ts`, `migrations/002_projects.sql` | lista projektów organizacji `GET /o/<organizacja>` z liczbą przebiegów i czasem ostatniego; nowy projekt (nazwa i identyfikator równy `project.id` z `qa.yaml`) zakłada edytor albo administrator; strona projektu `GET /o/<organizacja>/p/<projekt>`; usuwa go tylko administrator, wpisując nazwę (z przebiegami i tokenami) |
+| Tokeny wysyłki | `src/quality/model.ts`, strona projektu | token `dqu_…` na 30, 90 albo 365 dni (domyślnie 365, bez „nigdy”), pokazany raz razem z wartościami `QA_QUALITY_URL` i `QA_QUALITY_TOKEN`; w bazie tylko SHA-256; najwyżej 10 działających na projekt; odwołanie jednym przyciskiem; historia zmian projektu na jego stronie |
+| Przyjmowanie przebiegów | `src/quality/api.ts`, `src/quality/model.ts` | `POST /api/v1/executions` z `Authorization: Bearer dqu_…` (token sprawdzany przed odczytem treści; projekt wynika z tokenu, a `execution.project_id` musi się z nim zgadzać); treść `{ results, report_html, junit_xml?, context? }` do 20 MB; `results` to `results.json` z `qa` (`schema_version` 1, inna wersja → 422); `201 { url }` dla nowego przebiegu, `200` dla ponownej wysyłki tego samego id (zastępuje poprzednią); limit 60 żądań naraz, potem 1/s na token (429 z `Retry-After`); tagi `@KLUCZ:AC-n` wypełniają wyniki kryteriów akceptacji |
+| Retencja | `src/quality/retention.ts` | raz na dobę (pierwszy raz minutę po starcie, pod blokadą doradczą Postgresa) usuwa przebiegi starsze niż `QUALITY_RETENTION_DAYS` (domyślnie 90, 7–730), zawsze zostawiając najnowszy przebieg każdego projektu w każdym środowisku |
 | API | `src/app.ts` | `GET /health` (wersja i stan bazy), `GET /api/me` (token suity); ochrona tras z szablonu: `requireIdentity`, `requireRoleIn`, `requireHuman`, `requireService` |
 | Kontrakt | `contract/`, `tools/contract-pin.json` | przypięta kopia `dbqm45/di-contract` 0.38.0 |
 | Testy | `test/`, `browser-test/` | `node:test` z fałszywą usługą tożsamości; strony w Chromium z axe-core (WCAG 2.2 AA), bez przewijania w bok na telefonie, zrzuty ekranu jako artefakt CI |
 
-Projekty, tokeny wysyłki i przyjmowanie wyników z `qa test` to krok Q2, raport i kryteria — Q3, statusy w DI
-Definition — Q4.
+Strona przebiegu z raportem i kryteriami to krok Q3 (adres z odpowiedzi `201` już teraz wskazuje, gdzie będzie),
+statusy w DI Definition — Q4. Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje `qa` 0.3.0
+z `dbqm45/qa-platform`.
 
 ## Uruchomienie lokalne
 
@@ -42,14 +47,16 @@ lokalną przeglądarkę).
 ## Wdrożenie
 
 Na serwerze suity usługę uruchamia `dbqm45/di-deploy`: obraz z tagiem `DI_QUALITY_TAG`, domena `QUALITY_DOMAIN`,
-własna rola w Postgresie, `env/quality.env`. W DI Identity klient `di-quality` dostaje adres powrotu
+własna rola w Postgresie, `env/quality.env` (opcjonalnie `QUALITY_RETENTION_DAYS`). W DI Identity klient `di-quality` dostaje adres powrotu
 (`REDIRECT_DI_QUALITY`), adres strony do przełącznika (`APP_URL_DI_QUALITY`) i rolę
 `di-identity:applications-reader` dla swojego konta usługowego. `compose.yaml` i `Caddyfile` w tym repo służą do
 uruchomienia usługi osobno na jednej maszynie.
 
-## Czego wersja 0.1 nie robi (świadomie)
+## Czego wersja 0.2 nie robi (świadomie)
 
-- Nie przyjmuje jeszcze wyników testów ani nie pokazuje raportów (Q2, Q3).
+- Nie pokazuje jeszcze przebiegu, raportu `report.html` ani kryteriów akceptacji (Q3): przechowuje je, a adres
+  z odpowiedzi API otworzy się w Q3.
+- Tokenów wysyłki nie da się przedłużyć: po wygaśnięciu tworzy się nowy (dlatego brak opcji „nigdy”).
 - Logowanie w toku (stan i weryfikator PKCE) trzyma w pamięci procesu: usługa działa w jednej instancji; restart
   w trakcie logowania wymaga ponownego kliknięcia „Sign in”.
 - Nie odbiera zdarzeń suity: przyjmowanie podpisanych zdarzeń z szablonu usunięto, bo DI Quality nie ma ich jeszcze

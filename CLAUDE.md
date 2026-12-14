@@ -9,14 +9,16 @@ obowiązują, poprawki wspólne dla wszystkich usług trafiają najpierw do szab
 - Zależności w czasie działania: tylko `fastify` i `pg`; nowa zależność tylko z uzasadnieniem w treści commita.
   Kryptografia (JWT, HMAC) na `node:crypto`. Playwright i axe-core tylko w `browser-test/` (własny lockfile).
 - Każda trasa API z danymi: `requireIdentity`, a gdzie trzeba `requireRoleIn` (role w organizacji żądania;
-  `requireRole` tylko dla kont usługowych innych aplikacji). Każda strona z danymi: sesja z `src/web/routes.ts` i
+  `requireRole` tylko dla kont usługowych innych aplikacji). Wyjątek: `POST /api/v1/executions` przyjmuje tylko token
+  wysyłki projektu (`dqu_…`, w bazie SHA-256, sprawdzany w `onRequest` przed odczytem treści); projekt zawsze z
+  tokenu, nigdy z treści żądania. Każda strona z danymi: sesja z `src/web/routes.ts` i
   organizacja z `session.roles`; inna organizacja to 404. Logowanie w przeglądarce tylko dla osoby, nigdy dla agenta
   ani konta usługowego, i bez zakresu `email` (DI3). Każda zmiana z formularza: token formularza sesji i origin z
   `PUBLIC_URL`.
 - Strony to HTML z serwera bez skryptów, z CSP `PAGE_CSP` (`default-src 'none'`, `style-src 'self'`): żadnego
   `<script>`, `style=` ani adresu spoza usługi. Każda wartość spoza kodu przez `escape()`. Kształty i stany z klas
   `dis-*` przypiętego `src/web/design/`; własne klasy `dq-*` w `src/web/assets/quality.css`, wartości tylko z tokenów.
-  Nowa strona: test w `test/web.test.ts` i wpis w `browser-test/pages.test.ts` (axe-core, telefon i desktop).
+  Nowa strona: test w `test/` (`web.test.ts`, `projects-web.test.ts`) i wpis w `browser-test/pages.test.ts` (axe-core, telefon i desktop).
 - Nie wysyłaj żądań pod adres z treści żądania; adresy innych usług tylko z konfiguracji (`OIDC_ISSUER`).
 - Nie loguj tokenów, sekretów, ciasteczek, podpisów ani treści wyników testów.
 - `contract/` i `src/web/design/` to przypięte kopie `dbqm45/di-contract`: nie edytuj ich tutaj; zmiana w

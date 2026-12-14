@@ -2,7 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TokenError, rolesIn, type Verifier } from '../auth/oidc.ts';
 import { WEB_ASSETS } from './assets.ts';
-import { ROLES, page, projectsBody, refusal, signInPage } from './pages.ts';
+import { ConflictError, type QualityStore } from '../quality/store.ts';
+import { DEFAULT_TOKEN_DAYS, MAX_TOKEN_LABEL, TOKEN_DAYS, newUploadToken, projectProblem } from '../quality/model.ts';
+import { ROLES, canEdit, page, projectBody, projectsBody, refusal, signInPage } from './pages.ts';
 import type { Session, SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
@@ -32,6 +34,10 @@ export interface WebInput {
   /** Checks access tokens issued to `clientId`. */
   verifier: Verifier;
   sessions: SessionStore;
+  /** Projects, upload tokens and runs. */
+  store: QualityStore;
+  /** Days a run is kept (shown on a project's page). */
+  retentionDays: number;
   /** The suite's app switcher; without it the menu shows DI Quality alone. */
   suiteApps?: SuiteAppsSource;
   fetchImpl?: typeof fetch;
@@ -103,6 +109,20 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
   };
 
   const firstOrg = (session: Session) => Object.keys(session.roles).sort()[0];
+
+  /** Every form: sent from this origin, with the session's form token. The reason it is refused, or null. */
+  const formProblem = (request: FastifyRequest, session: Session): string | null => {
+    const from = request.headers.origin ?? request.headers.referer ?? '';
+    let fromOrigin = '';
+    try {
+      fromOrigin = new URL(from).origin;
+    } catch {
+      // no usable origin: refused below
+    }
+    if (fromOrigin !== origin) return 'This form did not come from DI Quality.';
+    const csrf = String((request.body as Record<string, unknown> | undefined)?.csrf ?? '');
+    return same(csrf, session.csrf) ? null : 'The form expired. Open the page again.';
+  };
 
   // --- sign-in ---
 
@@ -180,16 +200,8 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
   app.post('/logout', async (request, reply) => {
     const found = await sessionOf(request);
     if (!found) return reply.redirect('/', 303);
-    const from = request.headers.origin ?? request.headers.referer ?? '';
-    let fromOrigin = '';
-    try {
-      fromOrigin = new URL(from).origin;
-    } catch {
-      // no usable origin: refused below
-    }
-    if (fromOrigin !== origin) return html(reply, 403, refusal('This sign-out did not come from DI Quality.'));
-    const csrf = String((request.body as Record<string, unknown> | undefined)?.csrf ?? '');
-    if (!same(csrf, found.session.csrf)) return html(reply, 403, refusal('The form expired. Open the page again.'));
+    const problem = formProblem(request, found.session);
+    if (problem) return html(reply, 403, refusal(problem));
     await input.sessions.end(found.idHash);
     reply.header('set-cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
     return reply.redirect('/', 303);
@@ -209,13 +221,133 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
       .send(asset.body);
   });
 
-  app.get('/o/:org', async (request, reply) => {
+  /** The session and the organization of a page; null after answering (no session: to the start; no role there: 404). */
+  const inOrg = async (request: FastifyRequest, reply: FastifyReply): Promise<{ session: Session; org: string; roles: string[] } | null> => {
     const found = await sessionOf(request);
-    if (!found) return reply.redirect('/');
+    if (!found) {
+      await reply.redirect('/', request.method === 'GET' ? 302 : 303);
+      return null;
+    }
     const { org } = request.params as { org: string };
     // Another organization, or one where the person holds no role, is not there for them.
-    if (!Object.hasOwn(found.session.roles, org)) return html(reply, 404, refusal('No such organization.'));
-    const apps = input.suiteApps ? await input.suiteApps.forPerson(org, found.session.sub) : null;
-    return html(reply, 200, page({ session: found.session, org, section: 'projects', apps }, projectsBody(org)));
+    if (!Object.hasOwn(found.session.roles, org)) {
+      await html(reply, 404, refusal('No such organization.'));
+      return null;
+    }
+    return { session: found.session, org, roles: found.session.roles[org]! };
+  };
+
+  /** A form that changes something: from this origin, with the form token, by an editor or admin (or `role`). */
+  const changeBy = async (request: FastifyRequest, reply: FastifyReply, role: 'editor' | 'admin' = 'editor') => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return null;
+    const problem = formProblem(request, ctx.session);
+    if (problem) {
+      await html(reply, 403, refusal(problem));
+      return null;
+    }
+    if (role === 'admin' ? !ctx.roles.includes('admin') : !canEdit(ctx.roles)) {
+      await html(reply, 403, refusal(role === 'admin' ? 'Only an admin of DI Quality in this organization can do this.' : 'Only an editor or admin of DI Quality in this organization can do this.'));
+      return null;
+    }
+    return ctx;
+  };
+
+  const shell = async (ctx: { session: Session; org: string }, body: string, trail?: string[]) => {
+    const apps = input.suiteApps ? await input.suiteApps.forPerson(ctx.org, ctx.session.sub) : null;
+    return page({ session: ctx.session, org: ctx.org, section: 'projects', apps, trail }, body);
+  };
+
+  const field = (request: FastifyRequest, name: string) => {
+    const v = (request.body as Record<string, unknown> | undefined)?.[name];
+    return typeof v === 'string' ? v : '';
+  };
+
+  app.get('/o/:org', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    const projects = await input.store.projects(ctx.org);
+    return html(reply, 200, await shell(ctx, projectsBody({ org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, projects })));
+  });
+
+  app.post('/o/:org/projects', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const values = { name: field(request, 'name').trim(), slug: field(request, 'slug').trim() };
+    const again = async (status: number, problem: string) => html(reply, status, await shell(ctx, projectsBody({
+      org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, projects: await input.store.projects(ctx.org), problem, values,
+    })));
+    const problem = projectProblem(values);
+    if (problem) return again(400, problem);
+    try {
+      await input.store.createProject({ organization: ctx.org, slug: values.slug, name: values.name, createdBy: ctx.session.name }, new Date(now()));
+    } catch (err) {
+      if (err instanceof ConflictError) return again(409, `${ctx.org} already has a project with the id ${values.slug}.`);
+      throw err;
+    }
+    return reply.redirect(`/o/${ctx.org}/p/${values.slug}`, 303);
+  });
+
+  /** The project page; `extra` carries a token just created or a refusal. */
+  const projectPage = async (ctx: { session: Session; org: string; roles: string[] }, slug: string, reply: FastifyReply, status = 200,
+    extra: { created?: { value: string; label: string; expiresAt: Date }; problem?: string } = {}) => {
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    const [tokens, events] = await Promise.all([input.store.tokens(project.id), input.store.events(project.id, 20)]);
+    return html(reply, status, await shell(ctx, projectBody({
+      org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, tokens, events, now: new Date(now()), publicUrl: origin,
+      retentionDays: input.retentionDays, ...extra,
+    }), [project.name]));
+  };
+
+  app.get('/o/:org/p/:slug', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    return projectPage(ctx, (request.params as { slug: string }).slug, reply);
+  });
+
+  app.post('/o/:org/p/:slug/tokens', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const { slug } = request.params as { slug: string };
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    const label = field(request, 'label').trim();
+    const days = Number(field(request, 'days') || DEFAULT_TOKEN_DAYS);
+    if (!label || label.length > MAX_TOKEN_LABEL) return projectPage(ctx, slug, reply, 400, { problem: `The label must be 1–${MAX_TOKEN_LABEL} characters.` });
+    if (!(TOKEN_DAYS as readonly number[]).includes(days)) return projectPage(ctx, slug, reply, 400, { problem: `A token is valid for ${TOKEN_DAYS.join(', ')} days.` });
+    const { value, hash } = newUploadToken();
+    const expiresAt = new Date(now() + days * 24 * 60 * 60 * 1000);
+    try {
+      await input.store.createToken(project.id, { hash, label, createdBy: ctx.session.name, expiresAt }, new Date(now()));
+    } catch (err) {
+      if (err instanceof ConflictError) return projectPage(ctx, slug, reply, 409, { problem: 'The project already has 10 working upload tokens. Revoke one first.' });
+      throw err;
+    }
+    // Shown on this answer only (no redirect: the value is never stored, so it cannot be shown again).
+    return projectPage(ctx, slug, reply, 201, { created: { value, label, expiresAt } });
+  });
+
+  app.post('/o/:org/p/:slug/tokens/:id/revoke', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const { slug, id } = request.params as { slug: string; id: string };
+    const project = await input.store.project(ctx.org, slug);
+    if (!project || !/^\d{1,15}$/.test(id)) return html(reply, 404, refusal('No such upload token.'));
+    if (!(await input.store.revokeToken(project.id, Number(id), ctx.session.name, new Date(now())))) return html(reply, 404, refusal('No such upload token.'));
+    return reply.redirect(`/o/${ctx.org}/p/${slug}`, 303);
+  });
+
+  app.post('/o/:org/p/:slug/delete', async (request, reply) => {
+    const ctx = await changeBy(request, reply, 'admin');
+    if (!ctx) return reply;
+    const { slug } = request.params as { slug: string };
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    if (field(request, 'confirm').trim() !== project.name) {
+      return projectPage(ctx, slug, reply, 400, { problem: "The name typed does not match the project's name; nothing was deleted." });
+    }
+    await input.store.deleteProject(project.id);
+    return reply.redirect(`/o/${ctx.org}`, 303);
   });
 }

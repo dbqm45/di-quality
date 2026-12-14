@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { SESSION_COOKIE } from '../src/web/routes.ts';
+import { newUploadToken, parseUpload } from '../src/quality/model.ts';
+import { upload } from '../test/quality-fixtures.ts';
 import { setup, signIn } from '../test/web-fixtures.ts';
 
 /**
@@ -25,7 +27,9 @@ const stop: (() => Promise<unknown>)[] = [];
 
 before(async () => {
   mkdirSync(SHOTS, { recursive: true });
-  const t = setup({ apps: { organization: 'acme', applications: [
+  // The forms check their origin, so the service must know the address the browser uses: a free port, chosen first.
+  const port = await new Promise<number>((resolve) => { const srv = createServer().listen(0, '127.0.0.1', () => { const p = (srv.address() as AddressInfo).port; srv.close(() => resolve(p)); }); });
+  const t = setup({ publicUrl: `http://127.0.0.1:${port}`, apps: { organization: 'acme', applications: [
     { app: 'di-admin', name: 'Admin Console', url: 'https://identity.example.test/admin', access: true },
     { app: 'di-release', name: 'DI Release', url: 'https://release.example.test/', access: true },
     { app: 'di-decision', name: 'DI Decision', url: 'https://decision.example.test/', access: true },
@@ -34,8 +38,20 @@ before(async () => {
     { app: 'di-channels', name: 'DI Channels', url: null, access: true },
   ] } });
   session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
-  await t.app.listen({ host: '127.0.0.1', port: 0 });
-  base = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+  // acme (editor) has a project with tokens and a run; globex (viewer) has none.
+  const now = new Date();
+  const shop = await t.store.createProject({ organization: 'acme', slug: 'shop-web', name: 'Shop web', createdBy: 'Ola Nowak' }, now);
+  const days = (n: number) => new Date(now.getTime() + n * 86_400_000);
+  const ci = newUploadToken();
+  await t.store.createToken(shop.id, { hash: ci.hash, label: 'GitHub Actions', createdBy: 'Ola Nowak', expiresAt: days(365) }, now);
+  await t.store.createToken(shop.id, { hash: newUploadToken().hash, label: 'Laptop', createdBy: 'Ola Nowak', expiresAt: days(10) }, now);
+  const old = await t.store.createToken(shop.id, { hash: newUploadToken().hash, label: 'Old CI', createdBy: 'Ola Nowak', expiresAt: days(90) }, now);
+  await t.store.revokeToken(shop.id, old.id, 'Ola Nowak', now);
+  const grant = (await t.store.tokenGrant(ci.hash, now))!;
+  const u = parseUpload(upload({ project: 'shop-web' }));
+  await t.store.saveExecution(grant, u.record, u.files, u.criteria, now);
+  await t.app.listen({ host: '127.0.0.1', port });
+  base = `http://127.0.0.1:${port}`;
   stop.push(() => t.app.close());
   browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   stop.push(() => browser.close());
@@ -73,6 +89,8 @@ async function axe(page: Page): Promise<Violation[]> {
 const PAGES: { name: string; path: string; signedIn: boolean; status?: number; open?: string }[] = [
   { name: 'sign-in', path: '/', signedIn: false },
   { name: 'projects', path: '/o/acme', signedIn: true },
+  { name: 'projects-empty', path: '/o/globex', signedIn: true },
+  { name: 'project', path: '/o/acme/p/shop-web', signedIn: true },
   { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar details.dis-menu-pop > summary' },
   { name: 'refused', path: '/o/initech', signedIn: true, status: 404 },
 ];
@@ -97,6 +115,26 @@ for (const p of PAGES) {
     });
   }
 }
+
+test('a new upload token, shown once after the form: WCAG 2.2 AA at both widths, the token wraps', async () => {
+  for (const [size, viewport] of Object.entries(VIEWPORTS)) {
+    const { page, errors } = await open('/o/acme/p/shop-web', session, viewport);
+    try {
+      await page.locator('#label').fill(`Pipeline ${size}`);
+      await page.locator('#days').selectOption('90');
+      await page.getByRole('button', { name: 'Create token' }).click();
+      await page.waitForLoadState('load');
+      assert.match(await page.locator('.dq-secret').innerText(), /QA_QUALITY_TOKEN=dqu_/);
+      await page.screenshot({ path: new URL(`token-created-${size}.png`, SHOTS).pathname, fullPage: true });
+      const width = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      assert.ok(width.scroll <= width.client, `the page scrolls sideways: ${width.scroll}px in ${width.client}px`);
+      assert.deepEqual((await axe(page)).map((v) => `${v.id}: ${v.help}`), []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.context().close();
+    }
+  }
+});
 
 test('phone: the menu folds under the Menu button and opens with a click', async () => {
   const { page, errors } = await open('/o/acme', session, VIEWPORTS.phone);

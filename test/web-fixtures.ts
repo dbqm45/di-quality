@@ -1,6 +1,7 @@
 import { buildApp } from '../src/app.ts';
 import { createVerifier } from '../src/auth/oidc.ts';
 import { SESSION_COOKIE } from '../src/web/routes.ts';
+import { memoryQualityStore } from '../src/quality/store.ts';
 import { memorySessionStore } from '../src/web/sessions.ts';
 import type { SuiteAppsList } from '../src/web/suite-apps.ts';
 import { AUDIENCE, ISSUER, JWKS, token } from './helpers.ts';
@@ -11,7 +12,7 @@ export const perOrg = (orgs: Record<string, string[]>) =>
   Object.fromEntries(Object.entries(orgs).map(([o, roles]) => [o, { resource_access: { [AUDIENCE]: { roles } } }]));
 
 /** A fake identity service: discovery and the token endpoint; the access token it hands out is `accessToken`. */
-export function setup(over: { accessToken?: string; tokenStatus?: number; apps?: SuiteAppsList | null } = {}) {
+export function setup(over: { accessToken?: string; tokenStatus?: number; apps?: SuiteAppsList | null; now?: () => number; publicUrl?: string } = {}) {
   const calls: { url: string; body?: string }[] = [];
   const fetchImpl = (async (url: string | URL, init: RequestInit = {}) => {
     const u = String(url);
@@ -25,17 +26,19 @@ export function setup(over: { accessToken?: string; tokenStatus?: number; apps?:
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
   const sessions = memorySessionStore();
+  const store = memoryQualityStore();
   const askedApps: string[] = [];
   const app = buildApp({
     version: '0.1.0',
     verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, serviceClients: ['di-channels'], fetchJwks: async () => JWKS }),
     checkDatabase: async () => {},
     web: {
-      issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: PUBLIC, sessions, fetchImpl,
+      issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: over.publicUrl ?? PUBLIC, sessions, fetchImpl, store, retentionDays: 90, now: over.now,
       suiteApps: { forPerson: async (org, sub) => { askedApps.push(`${org} ${sub}`); return over.apps === undefined ? null : over.apps; } },
     },
+    api: { store, publicUrl: over.publicUrl ?? PUBLIC, now: over.now },
   });
-  return { app, calls, sessions, askedApps };
+  return { app, calls, sessions, askedApps, store };
 }
 
 export const setCookies = (res: { headers: Record<string, unknown> }) => [res.headers['set-cookie'] ?? []].flat() as string[];

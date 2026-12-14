@@ -1,4 +1,6 @@
 import { ICON_SHAPES, STYLESHEET, markOf } from './assets.ts';
+import { DEFAULT_TOKEN_DAYS, MAX_ACTIVE_TOKENS, MAX_PROJECT_NAME, MAX_TOKEN_LABEL, TOKEN_DAYS } from '../quality/model.ts';
+import type { Project, ProjectEvent, UploadToken } from '../quality/store.ts';
 import type { Session } from './sessions.ts';
 import type { SuiteAppsList } from './suite-apps.ts';
 
@@ -74,6 +76,8 @@ export interface PageContext {
   org: string;
   section: 'projects';
   apps: SuiteAppsList | null;
+  /** Further steps of the breadcrumb after the section (the section then links to its page); the last is the page. */
+  trail?: string[];
 }
 
 const NAV: [PageContext['section'], string][] = [['projects', 'Projects']];
@@ -91,7 +95,8 @@ export function page(ctx: PageContext, body: string): string {
       others.map((o) => `<a class="dis-snav" href="/o/${escape(o)}"><span class="dis-mark-tile dis-mark-tile--sm" aria-hidden="true">${escape(initials(o))}</span><span class="dis-snav__label">${escape(o)}</span></a>`).join('')}</div></div></details>`
     : `<div class="dis-ws">${wsInner}</div>`;
   // On a phone the menu folds under a Menu button: a checkbox and its label, no script (dis-menu in components.css).
-  return `${head(`${here} · ${ctx.org} · ${APP_NAME}`)}<body class="dis-app"><div class="dis-shell">
+  const trail = ctx.trail ?? [];
+  return `${head([...[...trail].reverse(), here, ctx.org, APP_NAME].join(' · '))}<body class="dis-app"><div class="dis-shell">
 <aside class="dis-sidebar">
 <input type="checkbox" id="dq-menu" class="dis-menu-toggle">
 <div class="dis-sidebar__app">${appTile(APP_ID, APP_NAME)}<span class="dis-sidebar__app-text"><span class="dis-sidebar__app-name">${APP_NAME}</span><span class="dis-sidebar__app-code">DI Suite</span></span><label for="dq-menu" class="dis-iconbtn dis-menu-button" title="Menu">${svg(ICONS.menu)}<span class="dis-sr">Menu</span></label></div>
@@ -104,24 +109,148 @@ ${ws}
 </div>
 </aside>
 <main class="dis-main"><div class="dis-page">
-<header class="dis-topbar"><nav class="dis-crumbs" aria-label="Breadcrumb">${APP_NAME}<span class="dis-crumbs__sep">/</span>${org}<span class="dis-crumbs__sep">/</span><span class="dis-crumbs__here" aria-current="page">${here}</span></nav>
+<header class="dis-topbar"><nav class="dis-crumbs" aria-label="Breadcrumb">${APP_NAME}<span class="dis-crumbs__sep">/</span>${org}<span class="dis-crumbs__sep">/</span>${trail.length
+    ? `<a href="/o/${org}">${here}</a>${trail.map((t, i) => `<span class="dis-crumbs__sep">/</span>${i === trail.length - 1 ? `<span class="dis-crumbs__here" aria-current="page">${escape(t)}</span>` : escape(t)}`).join('')}`
+    : `<span class="dis-crumbs__here" aria-current="page">${here}</span>`}</nav>
 <div class="dis-topbar__right">${appSwitcher(ctx.apps)}</div></header>
 <div class="dis-content dq-content">${body}</div></div></main></div></body></html>`;
 }
 
-/**
- * The projects of an organization. Q1 has none yet: the page says what will appear here and how results get here
- * (docs/plan-quality-service.pl.md in dbqm45/qa-platform, steps Q2 and Q3).
- */
-export function projectsBody(org: string): string {
-  return `<h1 class="dis-h1">Projects</h1>
-<p class="dis-lead">The test runs of ${escape(org)}: each project's latest results, their report and the acceptance criteria they cover.</p>
-<div class="dis-frame"><div class="dis-card dis-card--pad-lg dq-empty" data-state="empty">
+export const canEdit = (roles: string[]) => roles.includes('editor') || roles.includes('admin');
+
+/** A time as people in the suite read it: "14 Dec 2026, 10:05 UTC". */
+export const when = (d: Date | null): string =>
+  d ? `${d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })} UTC` : '—';
+const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+const problemBanner = (problem: string | undefined) => problem
+  ? `<div class="dis-banner dis-banner--problem" role="alert"><span class="dis-attn__icon dis-attn__icon--problem">${svg(ICONS.problem)}</span><div class="dis-banner__text"><div class="dis-banner__title">Not saved</div><div>${escape(problem)}</div></div></div>`
+  : '';
+
+const csrfField = (csrf: string) => `<input type="hidden" name="csrf" value="${escape(csrf)}">`;
+
+export interface ProjectsView {
+  org: string;
+  csrf: string;
+  roles: string[];
+  projects: Project[];
+  /** A refused new project: the reason and what was typed. */
+  problem?: string;
+  values?: { name: string; slug: string };
+}
+
+/** The projects of an organization: each with its runs received, and for an editor the form for a new one. */
+export function projectsBody(v: ProjectsView): string {
+  const org = escape(v.org);
+  const form = canEdit(v.roles)
+    ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">New project</h2><span class="dis-muted">one per qa.yaml</span></div>
+<div class="dis-card dis-card--pad-lg">${problemBanner(v.problem)}<form method="post" action="/o/${org}/projects" class="dq-form">${csrfField(v.csrf)}
+<div class="dis-field"><label class="dis-label" for="name">Name</label><input class="dis-input" id="name" name="name" type="text" required maxlength="${MAX_PROJECT_NAME}" value="${escape(v.values?.name)}"></div>
+<div class="dis-field"><label class="dis-label" for="slug">Project id</label><input class="dis-input dis-mono" id="slug" name="slug" type="text" required maxlength="64" pattern="[a-z][a-z0-9_\-]{0,63}" value="${escape(v.values?.slug)}" aria-describedby="slug-hint"><span class="dis-hint" id="slug-hint">project.id in the team's qa.yaml: lowercase letters, digits, '-' or '_'. It cannot change later.</span></div>
+<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--primary">Create project</button></div></form></div></section>`
+    : '';
+  const list = v.projects.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Projects"><table class="dis-table"><thead><tr><th scope="col">Project</th><th scope="col">Project id</th><th scope="col">Runs received</th><th scope="col">Last run received</th></tr></thead><tbody>${
+      v.projects.map((p) => `<tr><td><a href="/o/${org}/p/${escape(p.slug)}">${escape(p.name)}</a></td><td><span class="dis-mono">${escape(p.slug)}</span></td><td>${p.executions}</td><td>${p.lastUploadAt ? when(p.lastUploadAt) : pill('neutral', 'None yet')}</td></tr>`).join('')
+    }</tbody></table></div>`
+    : `<div class="dis-frame"><div class="dis-card dis-card--pad-lg dq-empty" data-state="empty">
 <p>${pill('neutral', 'No projects yet')}</p>
-<p>A project appears here once results of <code>qa test</code> are sent to DI Quality. That comes next:</p>
-<ol><li>An admin of ${escape(org)} creates a project here and gets its upload token.</li>
-<li>The team sets <code>QA_QUALITY_URL</code> and <code>QA_QUALITY_TOKEN</code> where <code>qa test</code> runs; each run then sends its results and report.</li></ol>
+<p>A project collects the runs of <code>qa test</code> of one qa.yaml.</p>
+<ol><li>${canEdit(v.roles) ? 'Create the project below' : `An editor or admin of ${org} creates the project`} and an upload token on its page.</li>
+<li>The team sets <code>QA_QUALITY_URL</code> and <code>QA_QUALITY_TOKEN</code> where <code>qa test</code> runs; each run then sends its results and report here.</li></ol>
 </div></div>`;
+  return `<h1 class="dis-h1">Projects</h1>
+<p class="dis-lead">The test runs of ${org}: each project's runs, their report and the acceptance criteria they cover.</p>
+${list}${form}`;
+}
+
+const EVENT_TEXT: Record<ProjectEvent['kind'], string> = {
+  project_created: 'created the project',
+  token_created: 'created the upload token',
+  token_revoked: 'revoked the upload token',
+  execution_received: 'sent the run',
+};
+
+/** A token's state as a pill: working, expiring within 30 days, expired or revoked. */
+export function tokenState(t: UploadToken, now: Date): string {
+  if (t.revokedAt) return pill('neutral', 'Revoked');
+  if (t.expiresAt <= now) return pill('neutral', 'Expired');
+  if (t.expiresAt.getTime() - now.getTime() < 30 * 24 * 60 * 60 * 1000) return pill('waiting', 'Expires soon');
+  return pill('ok', 'Working');
+}
+
+export interface ProjectView {
+  org: string;
+  csrf: string;
+  roles: string[];
+  project: Project;
+  tokens: UploadToken[];
+  events: ProjectEvent[];
+  now: Date;
+  /** The service's address, for QA_QUALITY_URL. */
+  publicUrl: string;
+  retentionDays: number;
+  /** A token just created: shown here once and never again. */
+  created?: { value: string; label: string; expiresAt: Date };
+  problem?: string;
+}
+
+/** A project: its runs so far, the upload tokens, what happened, and for an admin its removal. */
+export function projectBody(v: ProjectView): string {
+  const org = escape(v.org);
+  const base = `/o/${org}/p/${escape(v.project.slug)}`;
+  const editor = canEdit(v.roles);
+  const working = v.tokens.filter((t) => !t.revokedAt && t.expiresAt > v.now).length;
+  const created = v.created
+    ? `<div class="dis-banner dis-banner--waiting" role="status"><span class="dis-attn__icon dis-attn__icon--waiting">${svg(ICONS.waiting)}</span><div class="dis-banner__text"><div class="dis-banner__title">Copy the token now: it is shown only once</div>
+<div>Upload token “${escape(v.created.label)}”, valid until ${escape(day(v.created.expiresAt))}. Set both values where <code>qa test</code> runs (in CI as secrets):</div>
+<pre class="dq-secret"><code>QA_QUALITY_URL=${escape(v.publicUrl)}
+QA_QUALITY_TOKEN=${escape(v.created.value)}</code></pre></div></div>`
+    : '';
+  const rows = v.tokens.map((t) => {
+    const revoke = editor && !t.revokedAt && t.expiresAt > v.now
+      ? `<form method="post" action="${base}/tokens/${t.id}/revoke" class="dq-inline">${csrfField(v.csrf)}<button type="submit" class="dis-btn dis-btn--danger dis-btn--sm" aria-label="Revoke ${escape(t.label)}">Revoke</button></form>`
+      : '';
+    return `<tr><td>${escape(t.label)}</td><td>${tokenState(t, v.now)}</td><td>${escape(day(t.expiresAt))}</td><td>${t.lastUsedAt ? when(t.lastUsedAt) : 'Never'}</td><td>${escape(t.createdBy)}</td>${editor ? `<td>${revoke}</td>` : ''}</tr>`;
+  }).join('');
+  const tokenTable = v.tokens.length
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Upload tokens"><table class="dis-table"><thead><tr><th scope="col">Label</th><th scope="col">State</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">Created by</th>${editor ? '<th scope="col"><span class="dis-sr">Actions</span></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p class="dis-muted">No upload tokens yet.</p>`;
+  const tokenForm = editor
+    ? `<form method="post" action="${base}/tokens" class="dq-form dq-row">${csrfField(v.csrf)}
+<div class="dis-field"><label class="dis-label" for="label">Label</label><input class="dis-input" id="label" name="label" type="text" required maxlength="${MAX_TOKEN_LABEL}" value="CI"></div>
+<div class="dis-field"><label class="dis-label" for="days">Valid for</label><select class="dis-input" id="days" name="days">${
+      TOKEN_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_TOKEN_DAYS ? ' selected' : ''}>${d} days</option>`).join('')}</select></div>
+<div class="dis-field dq-row__end"><button type="submit" class="dis-btn dis-btn--primary">Create token</button></div></form>
+<p class="dis-hint">At most ${MAX_ACTIVE_TOKENS} working tokens. A token only sends runs of this project; it cannot read anything.</p>`
+    : '';
+  const activity = v.events.length
+    ? `<ul class="dq-log">${v.events.map((e) => `<li><span class="dis-muted">${escape(when(e.at))}</span> ${escape(e.actor)} ${EVENT_TEXT[e.kind]}${e.subject ? ` <span class="dis-mono">${escape(e.subject)}</span>` : ''}</li>`).join('')}</ul>`
+    : '<p class="dis-muted">Nothing yet.</p>';
+  const remove = v.roles.includes('admin')
+    ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Delete project</h2><span class="dis-muted">admins only</span></div>
+<div class="dis-card dis-card--pad-lg"><p>The project goes with all its runs, reports and upload tokens. This cannot be undone.</p>
+<form method="post" action="${base}/delete" class="dq-form">${csrfField(v.csrf)}
+<div class="dis-field"><label class="dis-label" for="confirm">Type the project's name to confirm</label><input class="dis-input" id="confirm" name="confirm" type="text" required autocomplete="off"></div>
+<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--danger-solid">Delete project</button></div></form></div></section>`
+    : '';
+  return `<h1 class="dis-h1">${escape(v.project.name)}</h1>
+<p class="dis-lead">Project id <span class="dis-mono">${escape(v.project.slug)}</span> · created by ${escape(v.project.createdBy)} on ${escape(day(v.project.createdAt))}</p>
+${problemBanner(v.problem)}${created}
+<div class="dis-cards">
+<section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Runs received</span><span class="dis-stat__value">${v.project.executions}</span><span class="dis-stat__note">kept ${v.retentionDays} days; the newest per environment stays</span></div></section>
+<section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Last run received</span><span class="dis-stat__value dq-stat-text">${v.project.lastUploadAt ? escape(day(v.project.lastUploadAt)) : 'None yet'}</span><span class="dis-stat__note">${v.project.lastUploadAt ? escape(when(v.project.lastUploadAt)) : 'set up a token below'}</span></div></section>
+<section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Working upload tokens</span><span class="dis-stat__value">${working}</span><span class="dis-stat__note">of at most ${MAX_ACTIVE_TOKENS}</span></div></section>
+</div>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Upload tokens</h2><span class="dis-muted">for QA_QUALITY_TOKEN</span></div>
+<div class="dis-card dis-card--pad-lg">${tokenTable}${tokenForm}</div></section>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">How runs get here</h2></div>
+<div class="dis-card dis-card--pad-lg dq-empty"><ol><li>Set <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and <code>QA_QUALITY_TOKEN</code> (an upload token of this project) where <code>qa test</code> runs.</li>
+<li>Each finished run then sends its results, its report and its JUnit file here; <code>--no-upload</code> skips one run, <code>qa execution upload &lt;id&gt;</code> sends one again.</li>
+<li>The list of runs and each run's report come in the next version of DI Quality; for now this page counts them.</li></ol></div></section>
+<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Activity</h2><span class="dis-muted">latest 20</span></div>
+<div class="dis-card dis-card--pad-lg">${activity}</div></section>
+${remove}`;
 }
 
 function solo(title: string, inner: string): string {
