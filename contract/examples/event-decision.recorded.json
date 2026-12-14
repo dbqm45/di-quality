@@ -1,0 +1,52 @@
+{
+  "id": "evt-decision.recorded",
+  "type": "decision.recorded",
+  "occurred_at": "2026-10-27T12:00:00Z",
+  "source": "ci_for_sdlc",
+  "contract_version": "0.27.0",
+  "payload": {
+    "decision_type": "finding.auto_close",
+    "ref": "PAY-12/COV-001",
+    "origin": {
+      "app": "ci_for_sdlc",
+      "scope": "acme-payments",
+      "local_id": "PAY-12/COV-001",
+      "url": "https://ci.example.com/items/PAY-12#COV-001"
+    },
+    "url": "https://ci.example.com/items/PAY-12#COV-001",
+    "statement": "Pytanie o format daty zamknięte odpowiedzią z Confluence.",
+    "decided_by": "anna.po",
+    "decided_by_id": "8f14e45f-ceea-467a-9b1d-6f7e2b3c4d5e",
+    "consulted": [
+      {
+        "person_id": "9b1c3f0e-0000-4000-8000-000000000002",
+        "name": "Adm Test",
+        "option": "approved",
+        "reason": "Plan pokrywa ryzyka z bramki."
+      },
+      {
+        "name": "Trzecia Osoba",
+        "option": null,
+        "reason": null
+      }
+    ],
+    "escalation": {
+      "by_id": "9b1c3f0e-0000-4000-8000-000000000001",
+      "by_name": "Ola Test",
+      "to_id": "8f14e45f-ceea-467a-9b1d-6f7e2b3c4d5e",
+      "to_name": "anna.po",
+      "reason": "Zakres dotyka bezpieczeństwa płatności; zespół nie powinien rozstrzygać sam.",
+      "at": "2026-11-26T09:30:00Z"
+    },
+    "drafted_by": "ai",
+    "draft_edited": false,
+    "evidence": [
+      {
+        "text": "Daty w API zapisujemy w ISO 8601 (UTC).",
+        "source_url": "https://wiki.example.com/x/API"
+      }
+    ],
+    "change": "CHG-12",
+    "reversibility": "local"
+  }
+}

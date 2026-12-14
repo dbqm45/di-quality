@@ -1,0 +1,649 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/pdi/contract/decision.schema.json",
+  "title": "Decyzja (kontrakt suity 0.27.0)",
+  "description": "Jedna decyzja w rejestrze pdi albo w nagłówku wpisu changes/CHG-n/decisions.md. Pola: docs/14-pdi-standalone.md §4.1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "statement",
+    "why",
+    "decided_at",
+    "decided_by",
+    "kind",
+    "source",
+    "status",
+    "drafted_by"
+  ],
+  "properties": {
+    "record": {
+      "const": "decision",
+      "description": "Znacznik formatu Decision Record (DR1): plik .md z tym polem w nagłówku YAML jest decyzją zgodną z tym schematem."
+    },
+    "schema": {
+      "type": "string",
+      "pattern": "^https://",
+      "description": "Adres schematu decyzji, wg którego zapisano plik (DR1)."
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Wersja kontraktu, wg której zapisano plik (DR1)."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Nadawane przez rejestr."
+    },
+    "statement": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Co zdecydowano, jedno zdanie."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Uzasadnienie, 1–5 zdań."
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "decided_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decided_by_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Stały identyfikator osoby, która zdecydowała: `sub` z tożsamości suity (DI Identity, ADR 17). `decided_by` zostaje nazwą do wyświetlenia. Brak przy decyzji automatu i przy decyzjach sprzed 0.25.0."
+    },
+    "consulted": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "option",
+          "reason"
+        ],
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "`sub` osoby z tożsamości suity (DI Identity), gdy jest."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Wybrana opcja (wynik pozycji albo `talk_live`); null, gdy osoba nie odpowiedziała do zamknięcia."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Jedno zdanie uzasadnienia; null bez odpowiedzi."
+          }
+        }
+      },
+      "description": "Kogo zapytano o zdanie przed decyzją (0.26.0, DI Team T4 „Ask team”) i co odpowiedział; wszyscy zapytani, także ci bez odpowiedzi. Zespół doradza: decyduje `decided_by`. Brak, gdy nikogo nie pytano."
+    },
+    "escalation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by_name",
+        "to_name",
+        "reason",
+        "at"
+      ],
+      "properties": {
+        "by_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "`sub` osoby, która eskalowała (DI Identity), gdy jest."
+        },
+        "by_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Kto eskalował: decydent, który przekazał sprawę."
+        },
+        "to_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "`sub` osoby, do której eskalowano (DI Identity), gdy jest."
+        },
+        "to_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Do kogo eskalowano: osoba, która od tej chwili decydowała o sprawie."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Dlaczego sprawa wyszła poza zespół albo ponad niego."
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Kiedy eskalowano, UTC."
+        },
+        "returned_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Kiedy adresat oddał sprawę eskalującemu, UTC; wtedy decydował znów eskalujący. Brak, gdy nie oddano."
+        },
+        "return_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Notatka adresata przy oddaniu sprawy."
+        }
+      },
+      "description": "Eskalacja sprawy przed decyzją (0.27.0, DI Team T7 „Escalate”, OM2 w pdi): kto przekazał decyzję o tej jednej sprawie, komu i dlaczego. Od eskalacji decyduje adresat, chyba że oddał sprawę (`returned_at`). Brak, gdy nie eskalowano."
+    },
+    "recorded_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Moment zapisu w rejestrze (UTC), nadawany przez rejestr."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "product",
+        "technical",
+        "process",
+        "triage",
+        "intent",
+        "gate",
+        "other"
+      ]
+    },
+    "decision_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+      "description": "Stały klucz typu decyzji dla poziomów autonomii, np. flag.stage_advance; katalog w contract.json → autonomy."
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Projekt, którego dotyczy decyzja (np. nazwa repo); wyznacza katalog decisions/<project>/. Brak = decyzja ogólna."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "claude-cli",
+            "claude-ai",
+            "slack",
+            "confluence",
+            "jira",
+            "manual",
+            "console",
+            "ci_for_sdlc",
+            "meeting",
+            "tf",
+            "shipscope"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "excerpt": {
+          "type": "string"
+        }
+      }
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pochodzenie decyzji podjętej w innej aplikacji suity (D1, od 0.16.0): kto jest jej właścicielem i gdzie leży oryginał. Klucz idempotencji: app + scope + local_id. Brak pola = decyzja podjęta w DI Decision (pdi).",
+      "required": [
+        "app",
+        "scope",
+        "local_id"
+      ],
+      "properties": {
+        "app": {
+          "type": "string",
+          "enum": [
+            "pdi",
+            "tf",
+            "ci_for_sdlc",
+            "shipscope"
+          ],
+          "description": "Aplikacja-właściciel decyzji; te same wartości co source zdarzenia."
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Gdzie local_id jest jednoznaczny: repo (owner/name), przestrzeń DI Definition, projekt."
+        },
+        "local_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Identyfikator decyzji u właściciela, np. D-012, CHG-12/D1, PAY-12/COV-001."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plik z decyzją w repo właściciela, np. docs/project/decisions.md."
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$",
+          "description": "Commit, w którym zapisano tę wersję decyzji."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "Strona decyzji u właściciela."
+        }
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "option",
+          "chosen"
+        ],
+        "properties": {
+          "option": {
+            "type": "string",
+            "minLength": 1
+          },
+          "chosen": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "epistemic_status"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "epistemic_status": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "interpretation",
+              "hypothesis",
+              "ai_inference"
+            ]
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "statement",
+          "load_bearing",
+          "invalidated_if"
+        ],
+        "properties": {
+          "statement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "load_bearing": {
+            "type": "boolean"
+          },
+          "invalidated_if": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "answers": {
+      "type": "array",
+      "description": "Odpowiedzi człowieka na pytania z sekcji „Pytania do bramki” artefaktu, o który prosiła bramka (od 0.11.0, Z1). Pytanie dosłownie z gate.requested.payload.questions.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question",
+          "answer"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "success_metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "target"
+      ],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "horizon": {
+          "type": "string"
+        }
+      }
+    },
+    "review_by": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "reversibility": {
+      "type": "string",
+      "enum": [
+        "local",
+        "broad",
+        "one_way"
+      ],
+      "description": "Odwracalność decyzji (0.19.0, N2; plan budowy suity §3b): `local` — łatwa do cofnięcia, dotyczy jednego miejsca, agent może zdecydować i zapisać; `broad` — łatwa do cofnięcia, ale szeroka, agent proponuje, człowiek akceptuje; `one_way` — trudna do cofnięcia (wydanie na PROD, model danych i migracja, uprawnienia, publiczny kontrakt API, koszt), rozstrzyga decydent przed pracą, która od niej zależy. `local` i `broad` to „łatwa do cofnięcia” z §3b, `one_way` — „trudna”."
+    },
+    "provisional": {
+      "type": "boolean",
+      "description": "Decyzja tymczasowa (0.19.0, N2): przyjęta bez decydenta — opcja rekomendowana, z którą agent idzie dalej, albo opcja domyślna po terminie pytania — do potwierdzenia albo zastąpienia przez decydenta. Tylko dla decyzji łatwej do cofnięcia: przy `reversibility: one_way` niedozwolona."
+    },
+    "applies_to": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Czego dotyczy decyzja (0.22.0): wzorce ścieżek w repo projektu decyzji i/lub nazwy komponentów. Agent przed zmianą pyta rejestr o przyjęte decyzje, których `applies_to` pasuje do plików, które zmiana rusza; reguła PR może wskazać decyzje, których obszar zmienia PR. Brak pola = decyzja nie jest przypięta do plików. Dopasowanie wzorca: decision-record.md §4a, przypadki: fixtures/applies-to/cases.json.",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Wzorce ścieżek względem korzenia repo, separator `/`: `*` — dowolne znaki w jednym segmencie, `?` — jeden znak, `**` jako cały segment — zero lub więcej segmentów; wzorzec pasuje do pliku albo do katalogu, w którym plik leży (`services/document-processing` obejmuje wszystko pod nim). Wielkość liter ma znaczenie. Bez wiodącego `/` i `./`, bez segmentów `.` i `..`, bez `\\`.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\]+$"
+          }
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Nazwy komponentów (usług, modułów) w tym samym kształcie co `project`, np. `document-processing`; pasują, gdy nazwa jest równa.",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "recorded",
+        "superseded"
+      ],
+      "description": "Stan decyzji: `recorded` — obowiązuje; `superseded` — zastąpiona (z `superseded_by`). Od 0.23.0 bez `reverted`: decyzję cofniętą bez innej w jej miejsce zapisuje się jako nową decyzję („wycofujemy DEC-n, bo…”), która ją zastępuje (decision-record.md §7)."
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+    },
+    "superseded_by": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prb": {
+          "type": "string"
+        },
+        "chg": {
+          "type": "string"
+        },
+        "tsk": {
+          "type": "string"
+        },
+        "pr": {
+          "type": "string"
+        },
+        "adr": {
+          "type": "string"
+        }
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "drafted_by": {
+      "type": "string",
+      "enum": [
+        "ai",
+        "human"
+      ]
+    },
+    "automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level"
+      ],
+      "description": "Decyzja podjęta przez automat (poziom 0–2). Decyzja człowieka (poziom 3) nie ma tego pola.",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Warunek, który spełnił automat."
+        },
+        "veto_until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "vetoed_by": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "level": {
+                "const": 2
+              }
+            },
+            "required": [
+              "level"
+            ]
+          },
+          "then": {
+            "required": [
+              "veto_until"
+            ]
+          }
+        }
+      ]
+    },
+    "draft_edited": {
+      "type": "boolean",
+      "description": "Czy człowiek zmienił szkic AI przed zatwierdzeniem (podstawa odsetka akceptacji, DA2)."
+    },
+    "consequences": {
+      "type": "array",
+      "description": "Skutki decyzji (DR4, MADR „Consequences”).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "effect"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "good",
+              "bad",
+              "neutral"
+            ]
+          }
+        }
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "how"
+      ],
+      "description": "Jak sprawdzić, że decyzję wykonano (DR4, MADR „Confirmation”; obejmuje planowane verify).",
+      "properties": {
+        "how": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "test",
+            "ci_check",
+            "review",
+            "metric",
+            "manual"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Odwołanie: id testu, nazwa kontroli, link."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "draft_edited"
+        ]
+      },
+      "then": {
+        "properties": {
+          "drafted_by": {
+            "const": "ai"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provisional": {
+            "const": true
+          }
+        },
+        "required": [
+          "provisional"
+        ]
+      },
+      "then": {
+        "not": {
+          "properties": {
+            "reversibility": {
+              "const": "one_way"
+            }
+          },
+          "required": [
+            "reversibility"
+          ]
+        }
+      }
+    }
+  ]
+}

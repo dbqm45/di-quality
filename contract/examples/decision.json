@@ -1,0 +1,69 @@
+{
+  "record": "decision",
+  "schema": "https://github.com/dbqm45/pdi/contract/decision.schema.json",
+  "contract_version": "0.27.0",
+  "id": "DEC-41",
+  "statement": "Bulk konfiguracja ładowarek zaczyna od zmiany taryfy.",
+  "why": "Najczęstsza operacja w zgłoszeniach; restart i firmware mają inne ryzyka.",
+  "decided_at": "2026-10-23",
+  "decided_by": "po",
+  "decided_by_id": "8f14e45f-ceea-467a-9b1d-6f7e2b3c4d5e",
+  "consulted": [
+    {
+      "person_id": "9b1c3f0e-0000-4000-8000-000000000002",
+      "name": "Adm Test",
+      "option": "approved",
+      "reason": "Plan pokrywa ryzyka z bramki."
+    },
+    {
+      "name": "Trzecia Osoba",
+      "option": null,
+      "reason": null
+    }
+  ],
+  "escalation": {
+    "by_id": "9b1c3f0e-0000-4000-8000-000000000001",
+    "by_name": "Ola Test",
+    "to_id": "8f14e45f-ceea-467a-9b1d-6f7e2b3c4d5e",
+    "to_name": "po",
+    "reason": "Zakres dotyka bezpieczeństwa płatności; zespół nie powinien rozstrzygać sam.",
+    "at": "2026-11-26T09:30:00Z"
+  },
+  "kind": "triage",
+  "project": "control-tower",
+  "source": {
+    "kind": "manual"
+  },
+  "applies_to": {
+    "paths": [
+      "services/charger-config/**"
+    ],
+    "components": [
+      "charger-config"
+    ]
+  },
+  "status": "recorded",
+  "drafted_by": "ai",
+  "links": {
+    "prb": "PRB-34",
+    "chg": "CHG-12"
+  },
+  "decision_type": "triage",
+  "draft_edited": false,
+  "consequences": [
+    {
+      "text": "Operator zmienia taryfę na wielu ładowarkach naraz zamiast po jednej.",
+      "effect": "good"
+    },
+    {
+      "text": "Restart i aktualizacja firmware czekają na kolejne cięcia.",
+      "effect": "bad"
+    }
+  ],
+  "confirmation": {
+    "how": "Test e2e zmiany taryfy na 50 ładowarkach w jednej operacji",
+    "kind": "test",
+    "ref": "e2e/bulk-tariff.spec.ts"
+  },
+  "reversibility": "broad"
+}

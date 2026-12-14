@@ -1,0 +1,33 @@
+{
+  "id": "evt-readiness.changed",
+  "type": "readiness.changed",
+  "occurred_at": "2026-10-23T10:00:00Z",
+  "source": "ci_for_sdlc",
+  "contract_version": "0.27.0",
+  "payload": {
+    "change": "CHG-12",
+    "readiness": "not_ready",
+    "open_questions": 2,
+    "targets_status": {
+      "overall": "not_met",
+      "checked_at": "2026-10-23T09:55:00Z",
+      "summary": "Pokrycie zmienionych linii 82%, mutacje 71%; wymagane >= 90% i >= 70%.",
+      "details": [
+        {
+          "name": "coverage",
+          "kind": "coverage",
+          "status": "not_met",
+          "observed": "82%",
+          "required": ">= 90%"
+        },
+        {
+          "name": "mutation",
+          "kind": "mutation",
+          "status": "met",
+          "observed": "71%",
+          "required": ">= 70%"
+        }
+      ]
+    }
+  }
+}

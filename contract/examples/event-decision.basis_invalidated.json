@@ -1,0 +1,14 @@
+{
+  "id": "evt-decision.basis_invalidated",
+  "type": "decision.basis_invalidated",
+  "occurred_at": "2026-10-23T10:00:00Z",
+  "source": "pdi",
+  "contract_version": "0.27.0",
+  "payload": {
+    "decision": "DEC-41",
+    "assumption": "zmiana taryfy to najczęstsza operacja bulk",
+    "signal": "3 nowe zgłoszenia dotyczą masowego restartu",
+    "signal_source": "PRB-51",
+    "attention_level": 2
+  }
+}

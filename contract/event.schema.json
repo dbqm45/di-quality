@@ -1,0 +1,1722 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/pdi/contract/event.schema.json",
+  "title": "Zdarzenie (kontrakt suity 0.27.0)",
+  "description": "Koperta zdarzenia wymienianego między pdi, tf, ci_for_sdlc i ShipScope; treść (payload) zależy od typu.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "occurred_at",
+    "source",
+    "contract_version",
+    "payload"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unikalny identyfikator zdarzenia (np. UUID) — do deduplikacji u odbiorcy."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "problem.accepted",
+        "gate.requested",
+        "gate.decided",
+        "readiness.changed",
+        "feature.released",
+        "metric.breached",
+        "decision.basis_invalidated",
+        "release.stage_changed",
+        "decision.proposed",
+        "decision.auto_applied",
+        "decision.vetoed",
+        "run.progress",
+        "decision.recorded",
+        "run.started",
+        "run.finished"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "pdi",
+        "tf",
+        "ci_for_sdlc",
+        "shipscope"
+      ]
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "problem.accepted"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/problem_accepted"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "gate.requested"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/gate_requested"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "gate.decided"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/gate_decided"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "readiness.changed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/readiness_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "feature.released"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/feature_released"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "metric.breached"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/metric_breached"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision.basis_invalidated"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/decision_basis_invalidated"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "release.stage_changed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/release_stage_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision.proposed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/decision_proposed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision.auto_applied"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/decision_auto_applied"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision.vetoed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/decision_vetoed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run.progress"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/run_progress"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision.recorded"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/decision_recorded"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run.started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/run_started"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run.finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/run_finished"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "problem_accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "problem",
+        "change",
+        "decision"
+      ],
+      "properties": {
+        "problem": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "PRB"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "decision": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC"
+        },
+        "project": {
+          "type": "string"
+        }
+      }
+    },
+    "gate_requested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "gate",
+        "summary"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "gate": {
+          "type": "string",
+          "minLength": 1,
+          "description": "B1–B6 albo nazwa bramki, np. design-review, approve-for-implementation."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "type": "object",
+          "description": "Cele zmiany z release.yaml (Z7b-1a, 0.12.0): tf dokleja je do prośby o B3, żeby człowiek widział, co zatwierdza; po `approved` pdi zapisuje ich kopię w stanie zmiany. Opcjonalne — bramki inne niż B3 nie muszą ich podawać. Kształt: `release_plan.schema.json#/$defs/targets` (`coverage`, `mutation`, `performance`, `evaluations`)."
+        },
+        "second_review": {
+          "type": "object",
+          "description": "Streszczenie drugiego przeglądu artefaktu innym modelem (N1, 0.13.0): tf dokleja je do prośby o B2 i B3, żeby człowiek widział, czy przegląd się odbył. Opcjonalne. `status: unavailable` z `reason` oznacza brak przeglądu, nigdy cichą zgodę. Pola nieznane odbiorca pomija.",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "description": "`ok` — przegląd się odbył; `unavailable` — nie (powód w `reason`)."
+            },
+            "reason": {
+              "type": "string"
+            },
+            "provider": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "same_vendor": {
+              "type": "boolean"
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "findings_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocking": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "contradictions": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "reversibility": {
+          "type": "string",
+          "enum": [
+            "local",
+            "broad",
+            "one_way"
+          ],
+          "description": "Odwracalność decyzji (0.19.0, N2; plan budowy suity §3b): `local` — łatwa do cofnięcia, dotyczy jednego miejsca, agent może zdecydować i zapisać; `broad` — łatwa do cofnięcia, ale szeroka, agent proponuje, człowiek akceptuje; `one_way` — trudna do cofnięcia (wydanie na PROD, model danych i migracja, uprawnienia, publiczny kontrakt API, koszt), rozstrzyga decydent przed pracą, która od niej zależy. `local` i `broad` to „łatwa do cofnięcia” z §3b, `one_way` — „trudna”."
+        },
+        "closes_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Termin zamknięcia pytania (0.19.0, N2; §3b pkt 5), UTC. Brak = termin z operating modelu odbiorcy (OM1 w pdi). Pytanie wygasa, decyzja nie."
+        },
+        "default_option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Opcja domyślna po terminie (0.19.0, N2; §3b pkt 6): przy decyzji łatwej do cofnięcia obowiązuje po `closes_at` bez dodatkowego kroku, jako decyzja tymczasowa (`provisional`); przy `one_way` decydent musi ją potwierdzić."
+        },
+        "asked": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/actor"
+          },
+          "description": "Pytani o zdanie (0.19.0, N2; §3b pkt 2–3): 2–4 wskazane osoby (albo agenci), które dostają powiadomienie z terminem. Doradzają; decyduje decydent. Reszta zespołu nie jest tu wymieniana."
+        },
+        "risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "level"
+          ],
+          "description": "Ocena ryzyka zmiany (0.20.0, DV2; plan budowy suity §3d): deterministyczna, bez modelu (`tf risk` w fabryce). Doradcza — nie zmienia, przez które bramki przechodzi zmiana; politykę „jaka zmiana, jakie bramki” ustala później operating model (pytanie 12).",
+          "properties": {
+            "level": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "description": "`high`: uwierzytelnianie i uprawnienia, płatności, schemat bazy i migracje, wdrożenie i sekrety, osłabione testy, zmienione specyfikacje; `low`: tylko dokumentacja albo tylko zależności; `medium`: reszta."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "level",
+                  "category",
+                  "reason"
+                ],
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "np. auth, payments, schema, deploy, spec, tests-weakened, evidence-adr"
+                  },
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              },
+              "description": "Co w zmianie daje ten poziom: obszar, plik i powód."
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Liczba zmienionych plików, z których policzono ocenę."
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Gałąź albo commit, względem którego liczono różnicę."
+            }
+          }
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Skrót SHA-256 treści artefaktu w chwili prośby (0.21.0), liczony z końcami linii zamienionymi na LF (CRLF → LF; od 0.21.1 opisane wprost), żeby kopia robocza w Windows i plik w gicie dawały ten sam skrót. Zgoda człowieka dotyczy tej wersji; odbiorca odrzuca zgodę, gdy artefakt zmienił się po wysłaniu prośby."
+        },
+        "artifact_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$",
+          "description": "Commit, z którego wysłano artefakt (0.21.0)."
+        }
+      }
+    },
+    "gate_decided": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "gate",
+        "outcome",
+        "decision"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "gate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "changes_requested",
+            "rejected"
+          ]
+        },
+        "decision": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC"
+        },
+        "note": {
+          "type": "string"
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Skrót artefaktu, który człowiek zatwierdził (0.21.0, z `gate.requested`); nadawca przed następną fazą porównuje go z bieżącym artefaktem."
+        }
+      }
+    },
+    "readiness_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "readiness"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "readiness": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "not_ready",
+            "drift"
+          ]
+        },
+        "open_questions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "url": {
+          "type": "string"
+        },
+        "targets_status": {
+          "$ref": "#/$defs/targets_status"
+        }
+      }
+    },
+    "targets_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Stan celów zmiany (release_plan.targets) przed B4 (Z7b-1b, kontrakt 0.16.0): wypełnia ci_for_sdlc, czyta pdi. Brak pola = cele nie zostały zbadane. `details` nazywa cele po kolei, żeby człowiek zobaczył, który próg jest niespełniony.",
+      "required": [
+        "overall",
+        "checked_at"
+      ],
+      "properties": {
+        "overall": {
+          "type": "string",
+          "enum": [
+            "met",
+            "not_met",
+            "unknown"
+          ]
+        },
+        "checked_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "kind",
+              "status"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "coverage",
+                  "mutation",
+                  "performance",
+                  "evaluation",
+                  "other"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "met",
+                  "not_met",
+                  "unknown"
+                ]
+              },
+              "observed": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Wynik jak tekst (`86.4%`, `412ms`)."
+              },
+              "required": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Próg jak w planie (`>= 90%`, `<= 400ms`)."
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "feature_released": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "released_at"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+            "description": "TSK"
+          }
+        },
+        "version": {
+          "type": "string"
+        },
+        "released_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^R[0-9]+$",
+          "description": "Wydana linia; R1 wydane = MVP u ludzi."
+        }
+      }
+    },
+    "metric_breached": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "value",
+        "threshold"
+      ],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "number"
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "window": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "diagnosis": {
+          "type": "string"
+        }
+      }
+    },
+    "decision_basis_invalidated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "assumption",
+        "signal",
+        "attention_level"
+      ],
+      "properties": {
+        "decision": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC"
+        },
+        "assumption": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Założenie nośne, którego dotyczy sygnał."
+        },
+        "signal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Co się stało (zgodne z invalidated_if)."
+        },
+        "signal_source": {
+          "type": "string",
+          "description": "ID zdarzenia, zgłoszenia albo URL źródła."
+        },
+        "attention_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Poziom uwagi 0–3 (dokument 05)."
+        }
+      }
+    },
+    "release_stage_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "flag",
+        "to_stage"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^R[0-9]+$"
+        },
+        "flag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_stage": {
+          "type": "string"
+        },
+        "to_stage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rollout": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Procent udostępnienia po zmianie."
+        }
+      }
+    },
+    "decision_proposed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_type",
+        "level",
+        "summary"
+      ],
+      "properties": {
+        "item": {
+          "type": "string",
+          "description": "ID pozycji w skrzynce."
+        },
+        "decision_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "veto_until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "problem": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "PRB"
+        },
+        "reversibility": {
+          "type": "string",
+          "enum": [
+            "local",
+            "broad",
+            "one_way"
+          ],
+          "description": "Odwracalność decyzji (0.19.0, N2; plan budowy suity §3b): `local` — łatwa do cofnięcia, dotyczy jednego miejsca, agent może zdecydować i zapisać; `broad` — łatwa do cofnięcia, ale szeroka, agent proponuje, człowiek akceptuje; `one_way` — trudna do cofnięcia (wydanie na PROD, model danych i migracja, uprawnienia, publiczny kontrakt API, koszt), rozstrzyga decydent przed pracą, która od niej zależy. `local` i `broad` to „łatwa do cofnięcia” z §3b, `one_way` — „trudna”."
+        },
+        "closes_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Termin zamknięcia pytania (0.19.0, N2; §3b pkt 5), UTC. Brak = termin z operating modelu odbiorcy (OM1 w pdi). Pytanie wygasa, decyzja nie."
+        },
+        "default_option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Opcja domyślna po terminie (0.19.0, N2; §3b pkt 6): przy decyzji łatwej do cofnięcia obowiązuje po `closes_at` bez dodatkowego kroku, jako decyzja tymczasowa (`provisional`); przy `one_way` decydent musi ją potwierdzić."
+        },
+        "asked": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/actor"
+          },
+          "description": "Pytani o zdanie (0.19.0, N2; §3b pkt 2–3): 2–4 wskazane osoby (albo agenci), które dostają powiadomienie z terminem. Doradzają; decyduje decydent. Reszta zespołu nie jest tu wymieniana."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "level": {
+                "const": 2
+              }
+            },
+            "required": [
+              "level"
+            ]
+          },
+          "then": {
+            "required": [
+              "veto_until"
+            ]
+          }
+        }
+      ]
+    },
+    "decision_auto_applied": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "decision_type",
+        "level"
+      ],
+      "properties": {
+        "decision": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC zapisana przez automat"
+        },
+        "decision_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "rule": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        }
+      }
+    },
+    "decision_vetoed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_type",
+        "vetoed_by"
+      ],
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC, jeśli weto zapisano jako decyzję"
+        },
+        "decision_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "vetoed_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        }
+      }
+    },
+    "run_progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "status"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "TSK"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slice": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "started",
+            "in_progress",
+            "waiting_gate",
+            "done",
+            "failed"
+          ]
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "budget_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "description": "Identyfikator przebiegu (0.15.0): ten sam w run.started, run.progress i run.finished jednego przebiegu, żeby odbiorca połączył je w jedną kartę."
+        },
+        "started_by": {
+          "$ref": "#/$defs/actor"
+        },
+        "activity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Co agent robi teraz, zwykłymi słowami (0.15.0); bez treści promptów."
+        }
+      }
+    },
+    "decision_recorded": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Decyzja podjęta w aplikacji nadawcy (np. zamknięcie pytania w ci_for_sdlc, decyzja D-A2) do zapisu w rejestrze pdi. Decyzja człowieka ma drafted_by i przy szkicu AI draft_edited; decyzja automatu ma automation i nie ma draft_edited. Od 0.16.0 każda aplikacja suity publikuje tak swoje decyzje (D1); origin daje pochodzenie i klucz idempotencji.",
+      "required": [
+        "decision_type",
+        "ref",
+        "statement",
+        "decided_by",
+        "drafted_by"
+      ],
+      "properties": {
+        "decision_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Czego dotyczy decyzja w aplikacji nadawcy, np. PAY-12/COV-001."
+        },
+        "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Pochodzenie decyzji podjętej w innej aplikacji suity (D1, od 0.16.0): kto jest jej właścicielem i gdzie leży oryginał. Klucz idempotencji: app + scope + local_id. Brak pola = decyzja podjęta w DI Decision (pdi).",
+          "required": [
+            "app",
+            "scope",
+            "local_id"
+          ],
+          "properties": {
+            "app": {
+              "type": "string",
+              "enum": [
+                "pdi",
+                "tf",
+                "ci_for_sdlc",
+                "shipscope"
+              ],
+              "description": "Aplikacja-właściciel decyzji; te same wartości co source zdarzenia."
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Gdzie local_id jest jednoznaczny: repo (owner/name), przestrzeń DI Definition, projekt."
+            },
+            "local_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Identyfikator decyzji u właściciela, np. D-012, CHG-12/D1, PAY-12/COV-001."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Plik z decyzją w repo właściciela, np. docs/project/decisions.md."
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{7,40}$",
+              "description": "Commit, w którym zapisano tę wersję decyzji."
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://",
+              "description": "Strona decyzji u właściciela."
+            }
+          }
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Strona pozycji w aplikacji nadawcy."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "product",
+            "technical",
+            "process",
+            "triage",
+            "intent",
+            "gate",
+            "other"
+          ]
+        },
+        "decided_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decided_by_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Stały identyfikator osoby, która zdecydowała: `sub` z tożsamości suity (DI Identity, ADR 17). `decided_by` zostaje nazwą do wyświetlenia. Brak przy decyzji automatu i przy decyzjach sprzed 0.25.0."
+        },
+        "consulted": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "option",
+              "reason"
+            ],
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "`sub` osoby z tożsamości suity (DI Identity), gdy jest."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "option": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "Wybrana opcja (wynik pozycji albo `talk_live`); null, gdy osoba nie odpowiedziała do zamknięcia."
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "Jedno zdanie uzasadnienia; null bez odpowiedzi."
+              }
+            }
+          },
+          "description": "Kogo zapytano o zdanie przed decyzją (0.26.0, DI Team T4 „Ask team”) i co odpowiedział; wszyscy zapytani, także ci bez odpowiedzi. Zespół doradza: decyduje `decided_by`. Brak, gdy nikogo nie pytano."
+        },
+        "escalation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "by_name",
+            "to_name",
+            "reason",
+            "at"
+          ],
+          "properties": {
+            "by_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "`sub` osoby, która eskalowała (DI Identity), gdy jest."
+            },
+            "by_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Kto eskalował: decydent, który przekazał sprawę."
+            },
+            "to_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "`sub` osoby, do której eskalowano (DI Identity), gdy jest."
+            },
+            "to_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Do kogo eskalowano: osoba, która od tej chwili decydowała o sprawie."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "Dlaczego sprawa wyszła poza zespół albo ponad niego."
+            },
+            "at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+              "description": "Kiedy eskalowano, UTC."
+            },
+            "returned_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+              "description": "Kiedy adresat oddał sprawę eskalującemu, UTC; wtedy decydował znów eskalujący. Brak, gdy nie oddano."
+            },
+            "return_note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "Notatka adresata przy oddaniu sprawy."
+            }
+          },
+          "description": "Eskalacja sprawy przed decyzją (0.27.0, DI Team T7 „Escalate”, OM2 w pdi): kto przekazał decyzję o tej jednej sprawie, komu i dlaczego. Od eskalacji decyduje adresat, chyba że oddał sprawę (`returned_at`). Brak, gdy nie eskalowano."
+        },
+        "drafted_by": {
+          "type": "string",
+          "enum": [
+            "ai",
+            "human"
+          ]
+        },
+        "draft_edited": {
+          "type": "boolean",
+          "description": "Czy człowiek zmienił szkic AI (odrzucenie albo ponowne otwarcie to też zmiana)."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Dosłowny cytat ze źródła."
+              },
+              "source_url": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "automation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "level"
+          ],
+          "properties": {
+            "level": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "rule": {
+              "type": "string",
+              "minLength": 1
+            },
+            "veto_until": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "level": {
+                    "const": 2
+                  }
+                },
+                "required": [
+                  "level"
+                ]
+              },
+              "then": {
+                "required": [
+                  "veto_until"
+                ]
+              }
+            }
+          ]
+        },
+        "supersedes": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "DEC zastępowanej decyzji tego samego nadawcy i tego samego ref."
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "problem": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "PRB"
+        },
+        "reversibility": {
+          "type": "string",
+          "enum": [
+            "local",
+            "broad",
+            "one_way"
+          ],
+          "description": "Odwracalność decyzji (0.19.0, N2; plan budowy suity §3b): `local` — łatwa do cofnięcia, dotyczy jednego miejsca, agent może zdecydować i zapisać; `broad` — łatwa do cofnięcia, ale szeroka, agent proponuje, człowiek akceptuje; `one_way` — trudna do cofnięcia (wydanie na PROD, model danych i migracja, uprawnienia, publiczny kontrakt API, koszt), rozstrzyga decydent przed pracą, która od niej zależy. `local` i `broad` to „łatwa do cofnięcia” z §3b, `one_way` — „trudna”."
+        },
+        "provisional": {
+          "type": "boolean",
+          "description": "Decyzja tymczasowa (0.19.0, N2): przyjęta bez decydenta — opcja rekomendowana, z którą agent idzie dalej, albo opcja domyślna po terminie pytania — do potwierdzenia albo zastąpienia przez decydenta. Tylko dla decyzji łatwej do cofnięcia: przy `reversibility: one_way` niedozwolona."
+        },
+        "applies_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "Czego dotyczy decyzja (0.22.0): wzorce ścieżek w repo projektu decyzji i/lub nazwy komponentów. Agent przed zmianą pyta rejestr o przyjęte decyzje, których `applies_to` pasuje do plików, które zmiana rusza; reguła PR może wskazać decyzje, których obszar zmienia PR. Brak pola = decyzja nie jest przypięta do plików. Dopasowanie wzorca: decision-record.md §4a, przypadki: fixtures/applies-to/cases.json.",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "Wzorce ścieżek względem korzenia repo, separator `/`: `*` — dowolne znaki w jednym segmencie, `?` — jeden znak, `**` jako cały segment — zero lub więcej segmentów; wzorzec pasuje do pliku albo do katalogu, w którym plik leży (`services/document-processing` obejmuje wszystko pod nim). Wielkość liter ma znaczenie. Bez wiodącego `/` i `./`, bez segmentów `.` i `..`, bez `\\`.",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\]+$"
+              }
+            },
+            "components": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "Nazwy komponentów (usług, modułów) w tym samym kształcie co `project`, np. `document-processing`; pasują, gdy nazwa jest równa.",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              }
+            }
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "automation",
+          "draft_edited"
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provisional": {
+                "const": true
+              }
+            },
+            "required": [
+              "provisional"
+            ]
+          },
+          "then": {
+            "not": {
+              "properties": {
+                "reversibility": {
+                  "const": "one_way"
+                }
+              },
+              "required": [
+                "reversibility"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "description": "Kto uruchomił przebieg (0.15.0, DI Team: pole „Started by”). Inna osoba niż ta, która decyduje na bramce (`decided_by`). Od 0.18.0 także agent (DI4): wtedy `id` i `owner` są wymagane.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nazwa wyświetlana osoby albo automatu."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identyfikator w usłudze tożsamości suity, gdy jest; do tego czasu można pominąć (tożsamość z gita daje tylko `name`)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "human",
+            "automation",
+            "agent"
+          ],
+          "description": "`automation`: przebieg uruchomił harmonogram albo inny automat, nie człowiek; `agent` (0.18.0): agent z kontem w usłudze tożsamości suity (DI4), np. persona fabryki uruchamiająca kolejny przebieg."
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dla `kind: agent` (0.18.0): `sub` człowieka odpowiedzialnego za agenta w usłudze tożsamości suity (DI4)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "id",
+              "owner"
+            ]
+          }
+        }
+      ]
+    },
+    "pr_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "description": "Stan przeglądu PR przebiegu (0.15.0, DI Team: kolumna „In review”).",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Adres PR."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "green",
+            "needs_human",
+            "merged",
+            "closed"
+          ],
+          "description": "`green`: CI zielone i uwagi zamknięte; `needs_human`: przekazane człowiekowi (np. limit rund pętli PR)."
+        },
+        "ai_verdict": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "needs_attention",
+            "rejected"
+          ],
+          "description": "Werdykt przeglądu AI (`ai-review/verdict` w tf: APPROVED / NEEDS_ATTENTION / REJECTED)."
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Poziom ryzyka zmiany (`tf risk`)."
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Człowiek, który przegląda PR."
+        }
+      }
+    },
+    "run_started": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "phase",
+        "started_by",
+        "trigger"
+      ],
+      "description": "Początek przebiegu agenta (0.15.0, DI Team T1).",
+      "properties": {
+        "run": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "description": "Identyfikator przebiegu (0.15.0): ten sam w run.started, run.progress i run.finished jednego przebiegu, żeby odbiorca połączył je w jedną kartę."
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "TSK"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slice": {
+          "type": "string"
+        },
+        "started_by": {
+          "$ref": "#/$defs/actor"
+        },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "pdi",
+            "schedule"
+          ],
+          "description": "`manual`: sesja uruchomiona ręcznie (terminal, IDE); `pdi`: faza zlecona przez DI Decision; `schedule`: harmonogram."
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Persona albo agent, który pracuje (np. nazwa persony fabryki)."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identyfikator agenta (`sub` jego konta) w usłudze tożsamości suity (0.18.0, DI4), gdy agent ma konto; `agent` zostaje nazwą persony do wyświetlenia."
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "description": "Repozytorium owner/name."
+        },
+        "budget_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "run_finished": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "phase",
+        "outcome"
+      ],
+      "description": "Koniec przebiegu agenta (0.15.0, DI Team T1); opcjonalnie stan przeglądu PR.",
+      "properties": {
+        "run": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "description": "Identyfikator przebiegu (0.15.0): ten sam w run.started, run.progress i run.finished jednego przebiegu, żeby odbiorca połączył je w jedną kartę."
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "CHG"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+          "description": "TSK"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slice": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "done",
+            "failed",
+            "cancelled",
+            "waiting_gate"
+          ],
+          "description": "Jak przebieg się skończył; `waiting_gate`: czeka na decyzję na bramce."
+        },
+        "started_by": {
+          "$ref": "#/$defs/actor"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "budget_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/$defs/pr_review"
+        }
+      }
+    }
+  }
+}
