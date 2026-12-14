@@ -1,6 +1,6 @@
 # Decision Record — specyfikacja pliku decyzji
 
-**Wersja:** kontrakt 0.27.0 (format od 0.14.0, pochodzenie od 0.16.0, odwracalność od 0.19.0, `applies_to` od 0.22.0, `consulted` od 0.26.0, `escalation` od 0.27.0) · **Decyzje:** DR1–DR4 ([`docs/decyzje.md`](https://github.com/dbqm45/pdi/blob/main/docs/decyzje.md)) · **Schemat:**
+**Wersja:** kontrakt 0.38.0 (format od 0.14.0, pochodzenie od 0.16.0, odwracalność od 0.19.0, `applies_to` od 0.22.0, `consulted` od 0.26.0, `escalation` od 0.27.0, `source.kind: agent` od 0.32.0, `authority` od 0.34.0) · **Decyzje:** DR1–DR4 ([`docs/decyzje.md`](https://github.com/dbqm45/pdi/blob/main/docs/decyzje.md)) · **Schemat:**
 [`decision.schema.json`](decision.schema.json) · **Walidator:** `pdi-validate` ·
 **Uzasadnienie i porównanie z MADR:** [`docs/propozycja-decision-record.md`](https://github.com/dbqm45/pdi/blob/main/docs/propozycja-decision-record.md)
 
@@ -54,6 +54,12 @@ T7; OM2 w pdi). Pola: kto eskalował (`by_id`, `by_name`), do kogo (`to_id`, `to
 (`at`). Inaczej niż przy `consulted` zmienia się decydent: decyzję podejmuje i podpisuje adresat, więc `decided_by`
 to zwykle `to_name`. Gdy adresat oddał sprawę, są też `returned_at` i `return_note`, a decyduje znów eskalujący. Brak
 pola znaczy, że nie eskalowano.
+
+Od 0.34.0 opcjonalnie `authority`: z jakiego tytułu zdecydował `decided_by` według operating modelu odbiorcy (N1):
+`decider` — decydent tego typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności decydenta albo po
+terminie), `escalation` — adresat eskalacji (wtedy jest też `escalation`), `service_owner` — właściciel albo zastępca
+usługi zmiany z katalogu usług (0.33.0), gdy operating model pozwala mu zatwierdzać. Brak pola znaczy decyzję
+automatu, decyzję sprzed 0.34.0 albo odbiorcę bez operating modelu.
 
 ## 4a. Czego dotyczy decyzja (`applies_to`)
 
@@ -155,7 +161,7 @@ plan: [`docs/plan-eksport-madr.md`](https://github.com/dbqm45/pdi/blob/main/docs
 ---
 record: decision
 schema: https://github.com/dbqm45/pdi/contract/decision.schema.json
-contract_version: 0.27.0
+contract_version: 0.38.0
 id: DEC-0041
 statement: Bulk konfiguracja ładowarek zaczyna od zmiany taryfy.
 why: Najczęstsza operacja w zgłoszeniach; restart i firmware mają inne ryzyka.

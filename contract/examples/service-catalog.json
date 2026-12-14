@@ -1,0 +1,64 @@
+{
+  "organization": "ck-global",
+  "updated_at": "2026-12-06T12:00:00Z",
+  "services": [
+    {
+      "name": "charging-app",
+      "title": "Charging app",
+      "description": "Aplikacja mobilna, w której kierowca uruchamia i opłaca ładowanie.",
+      "kind": "frontend",
+      "owner": {
+        "name": "Anna",
+        "id": "3f1c2a9e-5b7d-4e21-9c4a-0d8e6f1b2a37"
+      },
+      "deputy": {
+        "name": "Marek",
+        "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+      },
+      "team": "Driver experience",
+      "repos": [
+        {
+          "repo": "ck-global/charging-app"
+        }
+      ],
+      "depends_on": [
+        "charging-sessions"
+      ]
+    },
+    {
+      "name": "charging-sessions",
+      "title": "Charging sessions",
+      "description": "Start, stop i rozliczenie sesji ładowania (OCPP).",
+      "kind": "backend",
+      "owner": {
+        "name": "Marek",
+        "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+      },
+      "team": "Charging core",
+      "repos": [
+        {
+          "repo": "ck-global/ev-platform",
+          "path": "services/charging-sessions"
+        }
+      ],
+      "depends_on": [
+        "document-processing"
+      ]
+    },
+    {
+      "name": "document-processing",
+      "title": "Document processing",
+      "kind": "worker",
+      "status": "deprecated",
+      "owner": {
+        "name": "Ewa"
+      },
+      "repos": [
+        {
+          "repo": "ck-global/ev-platform",
+          "path": "services/document-processing"
+        }
+      ]
+    }
+  ]
+}

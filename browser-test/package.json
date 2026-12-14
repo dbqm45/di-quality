@@ -1,0 +1,13 @@
+{
+  "name": "di-quality-browser-test",
+  "private": true,
+  "description": "DI Quality's pages in Chromium: WCAG 2.2 AA (axe-core), no horizontal scrolling, no console error, screenshots. Test-only; never part of the image.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test pages.test.ts"
+  },
+  "dependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.63.0"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "evt-slack-T0123ABCD-1700000000.000100",
+  "type": "problem.reported",
+  "occurred_at": "2026-12-06T09:30:00Z",
+  "source": "di-channels",
+  "contract_version": "0.38.0",
+  "payload": {
+    "kind": "problem",
+    "category": "bug",
+    "title": "Karta płatnicza wygasa w trakcie zamówienia",
+    "who": "Klienci sklepu z kartą kończącą ważność w bieżącym miesiącu",
+    "cannot": "Dokończyć zamówienie: płatność kończy się błędem bez wyjaśnienia",
+    "impact": "Porzucone koszyki; zespół wsparcia dostaje kilka zgłoszeń dziennie",
+    "frequency": "Kilka razy dziennie",
+    "reporter": "slack:T0123ABCD/U0456EFGH",
+    "channel": "slack",
+    "source_url": "https://example.slack.com/archives/C0123ABCD/p1700000000000100"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "updated_at": "2026-12-08T10:00:00Z",
+  "quiet_hours": {
+    "from": 19,
+    "until": 8,
+    "weekends": true,
+    "time_zone": "Europe/Warsaw"
+  },
+  "approver": {
+    "name": "Ola Nowak",
+    "id": "4f1c2a7e-0b1d-4c8e-9a51-2d3e4f5a6b7c"
+  },
+  "watch": [
+    "C0123ABCD"
+  ],
+  "suggestions": {
+    "problems": true,
+    "decisions": false
+  }
+}

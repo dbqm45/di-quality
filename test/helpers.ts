@@ -2,8 +2,7 @@ import { generateKeyPairSync, sign as rsaSign } from 'node:crypto';
 import type { Jwk } from '../src/auth/oidc.ts';
 
 export const ISSUER = 'https://id.example.test/realms/suite';
-export const AUDIENCE = 'di-example';
-export const SECRET = 'test-secret-that-is-at-least-32-chars';
+export const AUDIENCE = 'di-quality';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = publicKey.export({ format: 'jwk' }) as { kty: string; n: string; e: string };
@@ -59,13 +58,3 @@ export const serviceToken = (client = 'di-channels', claims: Record<string, unkn
     resource_access: { [AUDIENCE]: { roles: ['people-reader'] } },
     ...claims,
   });
-
-export const event = (over: Record<string, unknown> = {}) => ({
-  id: 'evt-1',
-  type: 'gate.decided',
-  occurred_at: '2026-11-23T10:00:00Z',
-  source: 'pdi',
-  contract_version: '0.27.0',
-  payload: { change: 'CHG-1' },
-  ...over,
-});

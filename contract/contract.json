@@ -1,5 +1,5 @@
 {
-  "version": "0.27.0",
+  "version": "0.38.0",
   "key_pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
   "prefixes": {
     "problem": "PRB",

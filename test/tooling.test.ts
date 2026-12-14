@@ -31,7 +31,7 @@ test('changelog entry and release notes', () => {
 });
 
 test('the contract pin names di-contract and a version', () => {
-  assert.deepEqual(readPin(), { repo: 'dbqm45/di-contract', version: '0.27.0' });
+  assert.deepEqual(readPin(), { repo: 'dbqm45/di-contract', version: '0.38.0' });
   const { version } = JSON.parse(readFileSync('contract/contract.json', 'utf8')) as { version: string };
   assert.equal(version, readPin().version);
 });

@@ -1,12 +1,9 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { TokenError, bearer, rolesIn, type Identity, type Verifier } from './auth/oidc.ts';
-import { envelopeProblems, type Event, type Vocabulary } from './events/envelope.ts';
-import { SIGNATURE_HEADER, TIMESTAMP_HEADER, signatureProblem } from './events/signature.ts';
-import type { EventStore } from './events/store.ts';
+import { webRoutes, type WebInput } from './web/routes.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    rawBody?: string;
     identity?: Identity;
   }
 }
@@ -14,11 +11,10 @@ declare module 'fastify' {
 export interface AppInput {
   version: string;
   verifier: Verifier;
-  eventsSecret: string;
-  vocabulary: Vocabulary;
-  events: EventStore;
   /** Throws when the database does not answer; GET /health reports it. */
   checkDatabase: () => Promise<void>;
+  /** The pages for people in a browser (sign-in through the suite, the shell); left out, the service has only its API. */
+  web?: Omit<WebInput, 'verifier'>;
   /** Fastify's logger; off in tests. */
   logger?: boolean;
 }
@@ -27,23 +23,13 @@ const BODY_LIMIT = 1024 * 1024;
 
 /**
  * Builds the service. Kept apart from `server.ts`, so tests drive it with `app.inject()` and no network.
- * Routes of the template: GET /health, GET /api/me (any signed-in person), POST /api/events (signed suite events).
- * Add the service's own routes here; protect them with `requireIdentity` and, where needed, `requireRole`.
+ * Routes: GET /health, GET /api/me (any signed-in identity) and the pages of src/web/routes.ts.
+ * Protect API routes with `requireIdentity` and, where needed, `requireRoleIn`.
  */
 export function buildApp(input: AppInput): FastifyInstance {
   const app = Fastify({
     bodyLimit: BODY_LIMIT,
-    logger: input.logger ? { redact: ['req.headers.authorization', `req.headers["${SIGNATURE_HEADER}"]`] } : false,
-  });
-
-  // The signature covers the exact bytes sent, so JSON bodies are kept as text before parsing.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
-    request.rawBody = body as string;
-    try {
-      done(null, body === '' ? {} : JSON.parse(body as string));
-    } catch {
-      done(Object.assign(new Error('the body is not valid JSON'), { statusCode: 400 }), undefined);
-    }
+    logger: input.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, request, reply) => {
@@ -63,19 +49,7 @@ export function buildApp(input: AppInput): FastifyInstance {
 
   app.get('/api/me', { preHandler: requireIdentity(input.verifier) }, async (request) => request.identity);
 
-  app.post('/api/events', async (request, reply) => {
-    const problem = signatureProblem({
-      secret: input.eventsSecret,
-      timestamp: headerOf(request, TIMESTAMP_HEADER),
-      signature: headerOf(request, SIGNATURE_HEADER),
-      body: request.rawBody ?? '',
-    });
-    if (problem) return reply.code(401).send({ error: problem });
-    const problems = envelopeProblems(request.body, input.vocabulary);
-    if (problems.length) return reply.code(422).send({ error: 'not a contract event', problems });
-    const stored = await input.events.save(request.body as Event);
-    return reply.code(202).send({ stored, duplicate: !stored });
-  });
+  if (input.web) webRoutes(app, { ...input.web, verifier: input.verifier });
 
   return app;
 }

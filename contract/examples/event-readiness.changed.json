@@ -3,7 +3,7 @@
   "type": "readiness.changed",
   "occurred_at": "2026-10-23T10:00:00Z",
   "source": "ci_for_sdlc",
-  "contract_version": "0.27.0",
+  "contract_version": "0.38.0",
   "payload": {
     "change": "CHG-12",
     "readiness": "not_ready",

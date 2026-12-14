@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/channels-settings.schema.json",
+  "title": "Ustawienia kanałów DI Channels (kontrakt suity 0.38.0)",
+  "description": "Zasady powiadomień w komunikatorze (AC4): godziny ciszy, zatwierdzający zapasowy, obserwowane kanały i propozycje. Właścicielem jest DI Channels (plik na wolumenie); konsola suity czyta je i zmienia przez GET i PUT /api/suite/channels-settings?organization=<alias> i nie trzyma kopii. Korzeń to ustawienia (`$defs.settings`); `$defs.state` to odpowiedź na GET i PUT, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary DI Channels–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu aplikacja tych tras nie ma (404). Pole ustawione w środowisku aplikacji wygrywa i konsola go nie zmienia.",
+  "$ref": "#/$defs/settings",
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Zasady powiadomień instalacji DI Channels. Brak pola = wartość domyślna aplikacji.",
+      "properties": {
+        "updated_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Czas ostatniej zmiany (UTC), nadawany przez DI Channels przy zapisie; służy do wykrycia równoległej zmiany."
+        },
+        "quiet_hours": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "until",
+            "weekends",
+            "time_zone"
+          ],
+          "description": "Godziny ciszy: wiadomość wysłana w nich czeka do `until` najbliższego dnia roboczego. Domyślnie 18–8, weekendy, Europe/Warsaw. `from` = `until` znaczy bez ciszy w dni robocze.",
+          "properties": {
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23,
+              "description": "Pełna godzina początku ciszy (czas lokalny)."
+            },
+            "until": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23,
+              "description": "Pełna godzina końca ciszy (czas lokalny)."
+            },
+            "weekends": {
+              "type": "boolean",
+              "description": "Czy sobota i niedziela są w całości ciszą."
+            },
+            "time_zone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$",
+              "description": "Strefa IANA, np. Europe/Warsaw; nieznaną odrzuca aplikacja (422)."
+            }
+          }
+        },
+        "approver": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/person"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Zatwierdzający zapasowy: dostaje „czeka na Ciebie”, gdy pdi nie poda `to`, i dzienny skrót zatwierdzającego; `null` = nikt."
+        },
+        "watch": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "description": "Kanały Slacka (identyfikatory publicznych kanałów), w których aplikacja proponuje zgłoszenie problemu albo zapis decyzji.",
+          "items": {
+            "type": "string",
+            "pattern": "^C[A-Z0-9]{2,20}$"
+          }
+        },
+        "suggestions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "problems",
+            "decisions"
+          ],
+          "description": "Które propozycje są włączone (działają tylko z modelem po stronie aplikacji).",
+          "properties": {
+            "problems": {
+              "type": "boolean",
+              "description": "„Report it?” przy wiadomości o problemie."
+            },
+            "decisions": {
+              "type": "boolean",
+              "description": "„Save decision” przy wiadomości z decyzją."
+            }
+          }
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "id"
+      ],
+      "description": "Osoba suity: nazwa do wyświetlenia i `id` = `sub` w usłudze tożsamości suity (bez e-maila, DI3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization",
+        "settings",
+        "managed",
+        "editable",
+        "slack",
+        "history"
+      ],
+      "description": "Odpowiedź DI Channels na GET i na udany PUT.",
+      "properties": {
+        "organization": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "settings": {
+          "$ref": "#/$defs/settings",
+          "description": "Wartości w mocy: ze środowiska, z pliku albo domyślne. Zatwierdzający ustawiony w środowisku (identyfikator Slacka) nie ma tu osoby."
+        },
+        "managed": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "quiet_hours",
+              "approver",
+              "watch",
+              "suggestions"
+            ]
+          },
+          "description": "Pola ustawione w środowisku aplikacji: konsola pokazuje je tylko do odczytu, a PUT z nimi to 403."
+        },
+        "editable": {
+          "type": "boolean",
+          "description": "Czy konsola może zmienić ustawienia (fałsz: aplikacja nie ma gdzie ich zapisać)."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Krótki powód, gdy `editable` fałsz; napisany przez aplikację."
+        },
+        "slack": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "missing_scopes"
+          ],
+          "description": "Stan instalacji aplikacji w Slacku; nigdy token.",
+          "properties": {
+            "state": {
+              "enum": [
+                "connected",
+                "expired",
+                "error",
+                "unknown"
+              ],
+              "description": "`expired`: Slack odrzuca token (ponowna instalacja); `unknown`: Slack nie odpowiedział."
+            },
+            "team": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "description": "Nazwa przestrzeni Slacka."
+            },
+            "missing_scopes": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z:.]{1,40}$"
+              },
+              "description": "Uprawnienia z manifestu aplikacji, których token nie ma (ponowna instalacja je doda)."
+            }
+          }
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Ostatnie zmiany, najnowsze pierwsze.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "by",
+              "what"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+              },
+              "by": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Nazwa autora."
+              },
+              "what": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settings",
+        "base",
+        "by",
+        "what"
+      ],
+      "description": "Treść PUT: nowe ustawienia (bez `updated_at` i bez pól z `managed`; brak pola = wartość domyślna), `updated_at`, które osoba widziała (`null`, gdy pliku nie było), autor z sesji konsoli i opis. Odmowy: 409 (`base` nieaktualny), 422 (ustawienia złe; `{problems: [..]}`), 403 (`editable` fałsz albo pole z `managed`).",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/settings"
+        },
+        "base": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by": {
+          "$ref": "#/$defs/person"
+        },
+        "what": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    }
+  }
+}

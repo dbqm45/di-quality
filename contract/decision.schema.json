@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/pdi/contract/decision.schema.json",
-  "title": "Decyzja (kontrakt suity 0.27.0)",
+  "title": "Decyzja (kontrakt suity 0.38.0)",
   "description": "Jedna decyzja w rejestrze pdi albo w nagłówku wpisu changes/CHG-n/decisions.md. Pola: docs/14-pdi-standalone.md §4.1.",
   "type": "object",
   "additionalProperties": false,
@@ -165,6 +165,16 @@
       },
       "description": "Eskalacja sprawy przed decyzją (0.27.0, DI Team T7 „Escalate”, OM2 w pdi): kto przekazał decyzję o tej jednej sprawie, komu i dlaczego. Od eskalacji decyduje adresat, chyba że oddał sprawę (`returned_at`). Brak, gdy nie eskalowano."
     },
+    "authority": {
+      "type": "string",
+      "enum": [
+        "decider",
+        "deputy",
+        "escalation",
+        "service_owner"
+      ],
+      "description": "Z jakiego tytułu zdecydował `decided_by` (0.34.0, N1 — operating model odbiorcy): `decider` — decydent typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności albo po terminie), `escalation` — adresat eskalacji (`escalation`), `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług, gdy operating model mu na to pozwala. Brak przy decyzji automatu, przy decyzjach sprzed 0.34.0 i u odbiorcy bez operating modelu."
+    },
     "recorded_at": {
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
@@ -198,6 +208,18 @@
       "required": [
         "kind"
       ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "agent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "tool"
+        ]
+      },
       "properties": {
         "kind": {
           "type": "string",
@@ -212,8 +234,16 @@
             "ci_for_sdlc",
             "meeting",
             "tf",
-            "shipscope"
+            "shipscope",
+            "di-quality",
+            "di-channels",
+            "agent"
           ]
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Przy kind agent: narzędzie agentowe, w którym zapadła decyzja, małymi literami (np. claude-code, cursor, copilot-cli, maister). Wolny tekst w tym wzorcu, bez listy w kontrakcie (0.32.0)."
         },
         "url": {
           "type": "string",
@@ -240,7 +270,9 @@
             "pdi",
             "tf",
             "ci_for_sdlc",
-            "shipscope"
+            "shipscope",
+            "di-quality",
+            "di-channels"
           ],
           "description": "Aplikacja-właściciel decyzji; te same wartości co source zdarzenia."
         },

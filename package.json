@@ -1,8 +1,8 @@
 {
-  "name": "di-service-template",
-  "version": "0.1.5",
+  "name": "di-quality",
+  "version": "0.1.0",
   "private": true,
-  "description": "Template for a Delivery Intelligence Suite service: Fastify + Postgres in TypeScript, suite sign-in, signed events, pinned contract",
+  "description": "DI Quality: test results and reports of a Delivery Intelligence Suite organization's projects, behind the suite's sign-in",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -16,6 +16,8 @@
     "release": "node scripts/release.ts",
     "contract:sync": "node tools/sync-contract.ts sync",
     "contract:check": "node tools/sync-contract.ts check",
+    "design:sync": "node tools/sync-design.ts sync",
+    "design:check": "node tools/sync-design.ts check",
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {

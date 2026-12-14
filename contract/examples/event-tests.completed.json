@@ -1,0 +1,49 @@
+{
+  "id": "evt-tests.completed",
+  "type": "tests.completed",
+  "occurred_at": "2026-12-01T09:30:00Z",
+  "source": "di-quality",
+  "contract_version": "0.38.0",
+  "payload": {
+    "execution_id": "20261201-093000-1a2b3c",
+    "outcome": "failed",
+    "counts": {
+      "total": 24,
+      "passed": 22,
+      "failed": 1,
+      "skipped": 1,
+      "errored": 0
+    },
+    "subject": {
+      "repo": "acme/shop",
+      "commit": "4f2c9e1a7b3d",
+      "version": "1.4.0",
+      "environment": "qa"
+    },
+    "change": "CHG-12",
+    "items": [
+      "TSK-57",
+      "TSK-58"
+    ],
+    "scope": "full",
+    "started_at": "2026-12-01T09:28:10Z",
+    "finished_at": "2026-12-01T09:30:00Z",
+    "fingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "failures": [
+      {
+        "test": "checkout.retry-shows-failure-state",
+        "classification": "assertion",
+        "message": "Expected the failure screen after the third retry; the spinner stayed."
+      }
+    ],
+    "mocked": [
+      "payment-gateway"
+    ],
+    "report_url": "https://qa.example.com/executions/20261201-093000-1a2b3c",
+    "started_by": {
+      "name": "Ola Nowak",
+      "id": "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b",
+      "kind": "human"
+    }
+  }
+}

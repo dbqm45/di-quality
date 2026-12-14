@@ -153,10 +153,13 @@ jobs:
         run: |
           docker run -d --name smoke --network host -e PORT=3000 \
             -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres -e DATABASE_SSL=false \
-            -e OIDC_ISSUER=https://id.smoke.invalid/realms/suite -e OIDC_AUDIENCE=smoke \
-            -e DI_EVENTS_SECRET="$(openssl rand -hex 32)" service:candidate
+            -e OIDC_ISSUER=https://id.smoke.invalid/realms/suite -e OIDC_AUDIENCE=di-quality \
+            -e OIDC_CLIENT_SECRET="$(openssl rand -hex 16)" -e PUBLIC_URL=https://quality.smoke.invalid service:candidate
           for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3000/health | grep -q '"database":"ok"' && exit 0
+            if curl -fsS http://127.0.0.1:3000/health | grep -q '"database":"ok"'; then
+              # The sign-in page is served from the image: its stylesheet and fonts are in it.
+              curl -fsS http://127.0.0.1:3000/ | grep -q 'Sign in to DI Quality' && exit 0
+            fi
             sleep 2
           done
           docker logs smoke
