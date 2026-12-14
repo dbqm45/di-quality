@@ -35,6 +35,47 @@ test('an editor creates a project from the form and lands on its page; the list 
   assert.doesNotMatch(project.body, /<script|style=/);
 });
 
+test('the empty list is a Get started guide: an editor creates the project in its first step, a viewer is told who does', async () => {
+  const s = await as({ acme: ['editor'], globex: ['viewer'] });
+  const editor = (await s.page('/o/acme')).body;
+  assert.match(editor, /<h2 class="dis-frame__title">Get started<\/h2>/);
+  const steps = [...editor.matchAll(/<li class="dq-step" data-step="(\w+)"><div class="dq-step__head"><h3 class="dq-step__title">([^<]+)<\/h3>/g)].map((m) => `${m[2]} ${m[1]}`);
+  assert.deepEqual(steps, ['1. Create the project next', '2. Create an upload token todo', '3. Run qa test todo']);
+  const first = editor.slice(editor.indexOf('data-step="next"'), editor.indexOf('data-step="todo"'));
+  assert.match(first, /action="\/o\/acme\/projects"/, 'the form is in step 1');
+  assert.doesNotMatch(editor, /New project<\/h2>/, 'no second form beside the guide');
+  const viewer = (await s.page('/o/globex')).body;
+  assert.match(viewer, /Get started/);
+  assert.doesNotMatch(viewer, /<form method="post" action="\/o\/globex\/projects"/);
+});
+
+test("a project without runs shows its own Get started: the token step follows the tokens, the lines to copy name the project and this service; the first run ends it", async () => {
+  const s = await as({ acme: ['editor'], globex: ['viewer'] });
+  await s.form('/o/acme/projects', { name: 'Shop', slug: 'shop-web' });
+  const state = (body: string) => [...body.matchAll(/<li class="dq-step" data-step="(\w+)"/g)].map((m) => m[1]);
+  const before = (await s.page('/o/acme/p/shop-web')).body;
+  assert.deepEqual(state(before), ['done', 'next', 'todo']);
+  assert.match(before, /href="#upload-tokens"/);
+  assert.match(before, /<section class="dis-frame" id="upload-tokens">/);
+  assert.doesNotMatch(before, /How runs get here/);
+  assert.match(before, /<pre class="dq-code" tabindex="0" role="region" aria-label="qa.yaml"><code>project:\n  id: shop-web<\/code><\/pre>/);
+  assert.match(before, new RegExp(`export QA_QUALITY_URL=${PUBLIC.replace(/\./g, '\\.')}\nexport QA_QUALITY_TOKEN=&lt;the upload token&gt;\nuv run qa test -c &lt;application folder&gt;\/qa\.yaml`));
+  assert.match(before, /- uses: dbqm45\/qa-platform\/.github\/actions\/qa-test@v0\.2\.4\n  with:\n    quality-url: \$\{\{ vars\.QA_QUALITY_URL \}\}\n    quality-token: \$\{\{ secrets\.QA_QUALITY_TOKEN \}\}/);
+  assert.match(before, /@PAY-124:AC-1/);
+  assert.match(before, /uv run qa init --id shop-web &lt;application folder&gt;/);
+
+  const created = (await s.form('/o/acme/p/shop-web/tokens', { label: 'CI', days: '90' })).body;
+  assert.deepEqual(state(created), ['done', 'done', 'next'], 'the token just made counts');
+  const token = /QA_QUALITY_TOKEN=(dqu_[A-Za-z0-9_-]{43})/.exec(created)![1]!;
+  assert.doesNotMatch(created.slice(created.indexOf('Get started'), created.indexOf('id="upload-tokens"')), new RegExp(token), 'the guide never repeats the token');
+  assert.deepEqual(state((await s.page('/o/acme/p/shop-web')).body), ['done', 'done', 'next']);
+
+  assert.equal((await send(s.app, token, upload({ id: 'ex-1', project: 'shop-web' }))).statusCode, 201);
+  const after = (await s.page('/o/acme/p/shop-web')).body;
+  assert.doesNotMatch(after, /Get started|dq-step/);
+  assert.match(after, /How runs get here/);
+});
+
 test('a refused project keeps what was typed and says why: a bad id, a taken one', async () => {
   const s = await as({ acme: ['admin'] });
   const bad = await s.form('/o/acme/projects', { name: 'Shop', slug: 'Shop Web' });

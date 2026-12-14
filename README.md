@@ -8,7 +8,7 @@ Narzędzie wiersza poleceń, które te testy uruchamia (`qa`), żyje w `dbqm45/q
 Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScript wprost (type stripping, Node ≥
 22.18), bez kroku budowania. Na serwerze suity działa z `dbqm45/di-deploy` (obraz `ghcr.io/dbqm45/di-quality`).
 
-## Co jest w wersji 0.1.3 (kroki Q1–Q4)
+## Co jest w wersji 0.1.4 (kroki Q1–Q4)
 
 | Część | Pliki | Co daje |
 |---|---|---|
@@ -17,6 +17,7 @@ Stos wg decyzji DA4: **TypeScript + Fastify + Postgres**, Node uruchamia TypeScr
 | Wygląd suity | `src/web/design/`, `tools/design-pin.json`, `tools/sync-design.ts` | przypięta kopia `design/` z `dbqm45/di-contract` (tokeny, klasy `dis-*`, ikony, znaki, czcionki), sprawdzana w CI (`npm run design:check`) |
 | Przełącznik aplikacji | `src/web/suite-apps.ts` | aplikacje osoby w organizacji z usługi tożsamości (`GET /api/suite/applications`, kontrakt 0.38.0) tokenem `client_credentials` klienta `di-quality` (rola `di-identity:applications-reader`); 5 minut w pamięci, błąd minutę, nigdy nie przerywa strony |
 | Projekty | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/store.ts`, `migrations/002_projects.sql` | lista projektów organizacji `GET /o/<organizacja>` z liczbą przebiegów i czasem ostatniego; nowy projekt (nazwa i identyfikator równy `project.id` z `qa.yaml`) zakłada edytor albo administrator; strona projektu `GET /o/<organizacja>/p/<projekt>`; usuwa go tylko administrator, wpisując nazwę (z przebiegami i tokenami) |
+| Pierwsze kroki | `src/web/pages.ts` (`projectsBody()`, `projectGuide()`) | pusta lista projektów to przewodnik „Get started” w trzech krokach (projekt, token, `qa test`), z formularzem nowego projektu w pierwszym kroku; strona projektu bez przebiegów ma na górze listę kontrolną ze stanem każdego kroku (Done/Next/To do) i gotowe fragmenty do skopiowania z id projektu i adresem usługi: `qa.yaml`, polecenia na laptopa, krok GitHub Actions (`qa-test` z `quality-url`/`quality-token`) i tagi `@KLUCZ`/`@KLUCZ:AC-n`; znika po pierwszym przebiegu |
 | Tokeny wysyłki | `src/quality/model.ts`, strona projektu | token `dqu_…` na 30, 90 albo 365 dni (domyślnie 365, bez „nigdy”), pokazany raz razem z wartościami `QA_QUALITY_URL` i `QA_QUALITY_TOKEN`; w bazie tylko SHA-256; najwyżej 10 działających na projekt; odwołanie jednym przyciskiem; historia zmian projektu na jego stronie |
 | Przyjmowanie przebiegów | `src/quality/api.ts`, `src/quality/model.ts` | `POST /api/v1/executions` z `Authorization: Bearer dqu_…` (token sprawdzany przed odczytem treści; projekt wynika z tokenu, a `execution.project_id` musi się z nim zgadzać); treść `{ results, report_html, junit_xml?, context? }` do 20 MB; `results` to `results.json` z `qa` (`schema_version` 1, inna wersja → 422); `201 { url }` dla nowego przebiegu, `200` dla ponownej wysyłki tego samego id (zastępuje poprzednią); limit 60 żądań naraz, potem 1/s na token (429 z `Retry-After`); tagi `@KLUCZ:AC-n` wypełniają wyniki kryteriów akceptacji |
 | Przebiegi | `src/web/routes.ts`, `src/web/pages.ts`, `src/quality/model.ts` (`runDetails()`) | na stronie projektu lista przebiegów: najnowszy zakończony pierwszy, po 50 na stronę („Older runs”/„Newer runs”, `?page=`), filtr środowiska (`?env=`, gdy jest więcej niż jedno); wynik jako pigułka, scenariusz, środowisko, liczby przypadków, commit i zmiana, kto uruchomił, kiedy skończył i jak długo trwał; strona przebiegu `GET /o/<organizacja>/p/<projekt>/e/<id>` (ten adres zwraca API w `201 { url }`): podsumowanie, przypadki testowe z komunikatem błędu, kryteria akceptacji z tagów `@KLUCZ:AC-n`, pobranie `results.json` i `junit.xml`, „Open report”; repozytorium i commit jako tekst, bez odnośników poza usługę |
@@ -57,7 +58,7 @@ strony do przełącznika (`APP_URL_DI_QUALITY`) i role `di-identity:applications
 (`CI_SUITE_CRITERIA_CLIENTS`, domyślnie `di-quality`). `compose.yaml` i `Caddyfile` w tym repo służą do
 uruchomienia usługi osobno na jednej maszynie.
 
-## Czego wersja 0.1.3 nie robi (świadomie)
+## Czego wersja 0.1.4 nie robi (świadomie)
 
 - Nie przechowuje dowodów (zrzutów ekranu, śladów Playwrighta): w raporcie widać ich opis, ale nie same pliki.
 - Nie usuwa pojedynczych przebiegów ręcznie: znikają z retencją albo z całym projektem.
