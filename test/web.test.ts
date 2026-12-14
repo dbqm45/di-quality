@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.ts';
 import { createVerifier } from '../src/auth/oidc.ts';
 import { STYLESHEET } from '../src/web/assets.ts';
 import { PAGE_CSP, SESSION_COOKIE } from '../src/web/routes.ts';
+import { memoryQualityStore } from '../src/quality/store.ts';
 import { memorySessionStore } from '../src/web/sessions.ts';
 import { AUDIENCE, ISSUER, JWKS, agentToken, serviceToken, token } from './helpers.ts';
 import { PUBLIC, perOrg, setCookies, setup, signIn } from './web-fixtures.ts';
@@ -160,7 +161,7 @@ test('the identity service out of reach is a refusal page, not an error', async 
     version: '0.1.0',
     verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, fetchJwks: async () => JWKS }),
     checkDatabase: async () => {},
-    web: { issuer: ISSUER, clientId: AUDIENCE, clientSecret: 's', publicUrl: PUBLIC, sessions: memorySessionStore(), fetchImpl: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch },
+    web: { issuer: ISSUER, clientId: AUDIENCE, clientSecret: 's', publicUrl: PUBLIC, sessions: memorySessionStore(), store: memoryQualityStore(), retentionDays: 90, fetchImpl: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch },
   });
   const res = await app.inject({ url: '/login' });
   assert.equal(res.statusCode, 502);

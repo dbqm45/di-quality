@@ -23,3 +23,27 @@ code { font-family: var(--font-mono); font-size: var(--text-code-size); }
 .dq-empty { max-width: 72ch; }
 .dq-empty ol { margin: 0 0 var(--space-3); padding-left: 20px; }
 .dq-empty li { margin: 0 0 var(--space-2); }
+.dq-empty code { overflow-wrap: anywhere; }
+
+/* Forms in a card: fields one under another; .dq-row puts them side by side where there is room. */
+.dq-form { margin: 0; }
+.dq-form .dis-input { width: 100%; max-width: 420px; }
+.dq-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
+.dq-row .dis-field { margin: 0; }
+.dq-row .dis-input { width: auto; }
+.dq-row__end { justify-content: flex-end; }
+
+/* A token shown once: it must wrap on a phone and be easy to select. */
+.dq-secret { margin: var(--space-2) 0 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card);
+  white-space: pre-wrap; word-break: break-all; user-select: all; }
+
+/* A figure that is a date, not a number. */
+.dq-stat-text { font-size: var(--text-card-title-size); }
+
+/* The project's activity: one line per event, newest first. */
+.dq-log { margin: 0; padding: 0; list-style: none; }
+.dq-log li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line-soft); }
+.dq-log li:last-child { border-bottom: 0; }
+
+/* A table's scroll box also holds what is positioned inside it (the hidden "Actions" header), so nothing widens the page. */
+.dq-scroll { position: relative; }

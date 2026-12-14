@@ -20,6 +20,8 @@ export interface Config {
   oidcServiceClients: string[];
   /** The service's public address, e.g. https://quality.example.com; the identity service sends people back to /callback. */
   publicUrl: string;
+  /** Days a run is kept (QUALITY_RETENTION_DAYS, 7–730, default 90); each project and environment's newest stays. */
+  retentionDays: number;
   /** Version reported by GET /health. */
   version: string;
 }
@@ -52,6 +54,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
   if ((!/^https:\/\//.test(publicUrl) && !LOCAL.test(`${publicUrl}/`)) || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username) {
     throw new ConfigError('PUBLIC_URL must be the https:// origin of the service, without a path (http:// only for localhost)');
   }
+  const retentionDays = Number(env.QUALITY_RETENTION_DAYS?.trim() || 90);
+  if (!Number.isInteger(retentionDays) || retentionDays < 7 || retentionDays > 730) {
+    throw new ConfigError('QUALITY_RETENTION_DAYS must be a whole number of days from 7 to 730');
+  }
   return {
     port,
     host: env.HOST?.trim() || '127.0.0.1',
@@ -63,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     oidcAuthorizedParties: list(env.OIDC_AUTHORIZED_PARTIES),
     oidcServiceClients: list(env.OIDC_SERVICE_CLIENTS),
     publicUrl: parsed.origin,
+    retentionDays,
     version,
   };
 }
