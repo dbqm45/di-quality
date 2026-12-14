@@ -25,6 +25,19 @@ code { font-family: var(--font-mono); font-size: var(--text-code-size); }
 .dq-empty li { margin: 0 0 var(--space-2); }
 .dq-empty code { overflow-wrap: anywhere; }
 
+/* A Get started guide: numbered steps, each with its state, then what to do and the lines to copy. */
+.dq-steps { margin: 0; padding: 0; list-style: none; max-width: 80ch; }
+.dq-step { padding: var(--space-4) 0; border-bottom: 1px solid var(--line-soft); }
+.dq-step:first-child { padding-top: 0; }
+.dq-step:last-child { padding-bottom: 0; border-bottom: 0; }
+.dq-step__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-2); }
+.dq-step__title { margin: 0; font-size: var(--text-lead-size); font-weight: 600; }
+.dq-step p { margin: 0 0 var(--space-2); }
+.dq-step code { overflow-wrap: anywhere; }
+.dq-code { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--frame);
+  overflow-x: auto; white-space: pre; }
+.dq-code code { overflow-wrap: normal; }
+
 /* Forms in a card: fields one under another; .dq-row puts them side by side where there is room. */
 .dq-form { margin: 0; }
 .dq-form .dis-input { width: 100%; max-width: 420px; }

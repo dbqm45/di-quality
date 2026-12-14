@@ -7,7 +7,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { SESSION_COOKIE } from '../src/web/routes.ts';
 import { newUploadToken, parseUpload } from '../src/quality/model.ts';
 import { upload } from '../test/quality-fixtures.ts';
-import { setup, signIn } from '../test/web-fixtures.ts';
+import { token } from '../test/helpers.ts';
+import { perOrg, setup, signIn } from '../test/web-fixtures.ts';
 import type { DefinitionSource, StoryLookup } from '../src/quality/definition.ts';
 
 /** DI Definition knows PAY-124; PAY-125 is not found there, PAY-126 asks while it cannot be reached. */
@@ -41,7 +42,7 @@ before(async () => {
   mkdirSync(SHOTS, { recursive: true });
   // The forms check their origin, so the service must know the address the browser uses: a free port, chosen first.
   const port = await new Promise<number>((resolve) => { const srv = createServer().listen(0, '127.0.0.1', () => { const p = (srv.address() as AddressInfo).port; srv.close(() => resolve(p)); }); });
-  const t = setup({ publicUrl: `http://127.0.0.1:${port}`, apps: { organization: 'acme', applications: [
+  const t = setup({ accessToken: token({ organization: perOrg({ acme: ['editor'], globex: ['viewer'], initech: [], umbrella: ['editor'] }) }), publicUrl: `http://127.0.0.1:${port}`, apps: { organization: 'acme', applications: [
     { app: 'di-admin', name: 'Admin Console', url: 'https://identity.example.test/admin', access: true },
     { app: 'di-release', name: 'DI Release', url: 'https://release.example.test/', access: true },
     { app: 'di-decision', name: 'DI Decision', url: 'https://decision.example.test/', access: true },
@@ -50,7 +51,7 @@ before(async () => {
     { app: 'di-channels', name: 'DI Channels', url: null, access: true },
   ] }, definition });
   session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
-  // acme (editor) has a project with tokens and a run; globex (viewer) has none.
+  // acme (editor) has a project with tokens and a run; globex (viewer) and umbrella (editor) have none.
   const now = new Date();
   const shop = await t.store.createProject({ organization: 'acme', slug: 'shop-web', name: 'Shop web', createdBy: 'Ola Nowak' }, now);
   const days = (n: number) => new Date(now.getTime() + n * 86_400_000);
@@ -67,6 +68,10 @@ before(async () => {
   long.results.results[1]!.failure!.message = `AssertionError:${'x'.repeat(400)}`;
   const v = parseUpload(long);
   await t.store.saveExecution(grant, v.record, v.files, v.criteria, now);
+  // Projects without runs show their Get started guide: one without a token, one with.
+  await t.store.createProject({ organization: 'acme', slug: 'shop-api', name: 'Shop API', createdBy: 'Ola Nowak' }, now);
+  const mobile = await t.store.createProject({ organization: 'acme', slug: 'shop-mobile', name: 'Shop mobile', createdBy: 'Ola Nowak' }, now);
+  await t.store.createToken(mobile.id, { hash: newUploadToken().hash, label: 'CI', createdBy: 'Ola Nowak', expiresAt: days(90) }, now);
   await t.app.listen({ host: '127.0.0.1', port });
   base = `http://127.0.0.1:${port}`;
   stop.push(() => t.app.close());
@@ -107,6 +112,9 @@ const PAGES: { name: string; path: string; signedIn: boolean; status?: number; o
   { name: 'sign-in', path: '/', signedIn: false },
   { name: 'projects', path: '/o/acme', signedIn: true },
   { name: 'projects-empty', path: '/o/globex', signedIn: true },
+  { name: 'projects-empty-editor', path: '/o/umbrella', signedIn: true },
+  { name: 'project-new', path: '/o/acme/p/shop-api', signedIn: true },
+  { name: 'project-new-token', path: '/o/acme/p/shop-mobile', signedIn: true },
   { name: 'project', path: '/o/acme/p/shop-web', signedIn: true },
   { name: 'project-prod', path: '/o/acme/p/shop-web?env=prod', signedIn: true },
   { name: 'run', path: '/o/acme/p/shop-web/e/ex-20261214-0001', signedIn: true },

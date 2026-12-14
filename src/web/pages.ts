@@ -143,28 +143,82 @@ export interface ProjectsView {
 }
 
 /** The projects of an organization: each with its runs received, and for an editor the form for a new one. */
-export function projectsBody(v: ProjectsView): string {
-  const org = escape(v.org);
-  const form = canEdit(v.roles)
-    ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">New project</h2><span class="dis-muted">one per qa.yaml</span></div>
-<div class="dis-card dis-card--pad-lg">${problemBanner(v.problem)}<form method="post" action="/o/${org}/projects" class="dq-form">${csrfField(v.csrf)}
+/** The New project form: what was typed stays after a refusal. */
+function projectForm(v: ProjectsView): string {
+  return `${problemBanner(v.problem)}<form method="post" action="/o/${escape(v.org)}/projects" class="dq-form">${csrfField(v.csrf)}
 <div class="dis-field"><label class="dis-label" for="name">Name</label><input class="dis-input" id="name" name="name" type="text" required maxlength="${MAX_PROJECT_NAME}" value="${escape(v.values?.name)}"></div>
 <div class="dis-field"><label class="dis-label" for="slug">Project id</label><input class="dis-input dis-mono" id="slug" name="slug" type="text" required maxlength="64" pattern="[a-z][a-z0-9_\-]{0,63}" value="${escape(v.values?.slug)}" aria-describedby="slug-hint"><span class="dis-hint" id="slug-hint">project.id in the team's qa.yaml: lowercase letters, digits, '-' or '_'. It cannot change later.</span></div>
-<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--primary">Create project</button></div></form></div></section>`
+<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--primary">Create project</button></div></form>`;
+}
+
+/** One step of a Get started guide: its number and title, its state, then what to do. */
+const step = (n: number, title: string, state: 'done' | 'todo' | 'next', body: string) =>
+  `<li class="dq-step" data-step="${state}"><div class="dq-step__head"><h3 class="dq-step__title">${n}. ${escape(title)}</h3>${
+    state === 'done' ? pill('ok', 'Done') : state === 'next' ? pill('waiting', 'Next') : pill('neutral', 'To do')}</div>${body}</li>`;
+
+/** A snippet to copy: no script on these pages, so a block that scrolls on its own and can be selected. */
+const snippet = (label: string, text: string) =>
+  `<pre class="dq-code" tabindex="0" role="region" aria-label="${escape(label)}"><code>${escape(text)}</code></pre>`;
+
+export function projectsBody(v: ProjectsView): string {
+  const org = escape(v.org);
+  const editor = canEdit(v.roles);
+  if (!v.projects.length) {
+    const first = editor
+      ? `<p>One project per tested application: its id is <code>project.id</code> in that application's qa.yaml.</p>${projectForm(v)}`
+      : `<p>An editor or admin of ${org} creates the project; you can read everything here once it has runs.</p>`;
+    return `<h1 class="dis-h1">Projects</h1>
+<p class="dis-lead">The test runs of ${org}: each project's runs, their report and the acceptance criteria they cover.</p>
+<section class="dis-frame" data-state="empty"><div class="dis-frame__head"><h2 class="dis-frame__title">Get started</h2>${pill('neutral', 'No projects yet')}</div>
+<div class="dis-card dis-card--pad-lg"><ol class="dq-steps">
+${step(1, 'Create the project', 'next', first)}
+${step(2, 'Create an upload token', 'todo', '<p>On the project\'s page: the token lets <code>qa test</code> send its runs to this project, and nothing else.</p>')}
+${step(3, 'Run qa test', 'todo', '<p>With <code>QA_QUALITY_URL</code> and <code>QA_QUALITY_TOKEN</code> set, each run sends its results and report here. The project\'s page shows the exact lines to copy.</p>')}
+</ol></div></section>`;
+  }
+  const form = editor
+    ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">New project</h2><span class="dis-muted">one per qa.yaml</span></div>
+<div class="dis-card dis-card--pad-lg">${projectForm(v)}</div></section>`
     : '';
-  const list = v.projects.length
-    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Projects"><table class="dis-table"><thead><tr><th scope="col">Project</th><th scope="col">Project id</th><th scope="col">Runs received</th><th scope="col">Last run received</th></tr></thead><tbody>${
-      v.projects.map((p) => `<tr><td><a href="/o/${org}/p/${escape(p.slug)}">${escape(p.name)}</a></td><td><span class="dis-mono">${escape(p.slug)}</span></td><td>${p.executions}</td><td>${p.lastUploadAt ? when(p.lastUploadAt) : pill('neutral', 'None yet')}</td></tr>`).join('')
-    }</tbody></table></div>`
-    : `<div class="dis-frame"><div class="dis-card dis-card--pad-lg dq-empty" data-state="empty">
-<p>${pill('neutral', 'No projects yet')}</p>
-<p>A project collects the runs of <code>qa test</code> of one qa.yaml.</p>
-<ol><li>${canEdit(v.roles) ? 'Create the project below' : `An editor or admin of ${org} creates the project`} and an upload token on its page.</li>
-<li>The team sets <code>QA_QUALITY_URL</code> and <code>QA_QUALITY_TOKEN</code> where <code>qa test</code> runs; each run then sends its results and report here.</li></ol>
-</div></div>`;
+  const list = `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Projects"><table class="dis-table"><thead><tr><th scope="col">Project</th><th scope="col">Project id</th><th scope="col">Runs received</th><th scope="col">Last run received</th></tr></thead><tbody>${
+    v.projects.map((p) => `<tr><td><a href="/o/${org}/p/${escape(p.slug)}">${escape(p.name)}</a></td><td><span class="dis-mono">${escape(p.slug)}</span></td><td>${p.executions}</td><td>${p.lastUploadAt ? when(p.lastUploadAt) : pill('neutral', 'None yet')}</td></tr>`).join('')
+  }</tbody></table></div>`;
   return `<h1 class="dis-h1">Projects</h1>
 <p class="dis-lead">The test runs of ${org}: each project's runs, their report and the acceptance criteria they cover.</p>
 ${list}${form}`;
+}
+
+/** The qa release whose GitHub Action the guide names (its quality-* inputs exist since 0.2.3). */
+export const QA_ACTION = 'dbqm45/qa-platform/.github/actions/qa-test@v0.2.4';
+
+/** The project's Get started guide until its first run arrives, with its own id and this service's address. */
+function projectGuide(v: ProjectView, working: number): string {
+  const slug = v.project.slug;
+  const editor = canEdit(v.roles);
+  const hasToken = working > 0 || Boolean(v.created);
+  const tokenBody = hasToken
+    ? `<p>A working token is in <a href="#upload-tokens">Upload tokens</a>. Its value was shown once, when it was made; a lost one is revoked and made again.</p>`
+    : editor
+      ? `<p>Make one in <a href="#upload-tokens">Upload tokens</a> below. Its value is shown once: keep it as a secret where <code>qa test</code> runs.</p>`
+      : `<p>An editor or admin of ${escape(v.org)} makes one in Upload tokens below and keeps its value as a secret where <code>qa test</code> runs.</p>`;
+  const yaml = `project:\n  id: ${slug}`;
+  const laptop = `export QA_QUALITY_URL=${v.publicUrl}\nexport QA_QUALITY_TOKEN=<the upload token>\nuv run qa test -c <application folder>/qa.yaml`;
+  const ci = `- uses: ${QA_ACTION}\n  with:\n    quality-url: \${{ vars.QA_QUALITY_URL }}\n    quality-token: \${{ secrets.QA_QUALITY_TOKEN }}`;
+  const gherkin = `@PAY-124\nFeature: PAY-124 Delete a saved card\n\n  @PAY-124:AC-1\n  Scenario: PAY-124/AC-1 The user deletes a saved card`;
+  const run = `<p>In the tested application's <code>qa.yaml</code>, the project id must be <code>${escape(slug)}</code> (<code>uv run qa init --id ${escape(slug)} &lt;application folder&gt;</code> sets it for a new one):</p>
+${snippet('qa.yaml', yaml)}
+<p>On a laptop, from a checkout of <code>dbqm45/qa-platform</code>:</p>
+${snippet('Commands for a laptop', laptop)}
+<p>Or in GitHub Actions, with the variable <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and the secret <code>QA_QUALITY_TOKEN</code>:</p>
+${snippet('GitHub Actions step', ci)}
+<p>Tag scenarios with their story from DI Definition and its acceptance criteria: the story then appears under Stories, with each criterion's result per environment.</p>
+${snippet('Tags in a feature file', gherkin)}`;
+  return `<section class="dis-frame" data-state="getting-started"><div class="dis-frame__head"><h2 class="dis-frame__title">Get started</h2><span class="dis-muted">until the first run arrives</span></div>
+<div class="dis-card dis-card--pad-lg"><ol class="dq-steps">
+${step(1, 'Create the project', 'done', `<p>Project id <code>${escape(slug)}</code>.</p>`)}
+${step(2, 'Create an upload token', hasToken ? 'done' : 'next', tokenBody)}
+${step(3, 'Send the first run', hasToken ? 'next' : 'todo', run)}
+</ol></div></section>`;
 }
 
 const EVENT_TEXT: Record<ProjectEvent['kind'], string> = {
@@ -244,7 +298,7 @@ function runsSection(base: string, list: RunsList): string {
   }).join('');
   const table = list.runs.length
     ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Runs"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Scenario</th><th scope="col">Environment</th><th scope="col">Test cases</th><th scope="col">Commit and change</th><th scope="col">Started by</th><th scope="col">Finished</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<p class="dis-muted">${list.environment ? `No runs in ${escape(list.environment)}${list.page > 1 ? ' on this page' : ''}.` : list.page > 1 ? 'No runs on this page.' : 'No runs yet: they appear here once qa test sends them (see How runs get here).'}</p>`;
+    : `<p class="dis-muted">${list.environment ? `No runs in ${escape(list.environment)}${list.page > 1 ? ' on this page' : ''}.` : list.page > 1 ? 'No runs on this page.' : 'No runs yet: they appear here once qa test sends them (see Get started).'}</p>`;
   const nav = list.page > 1 || list.hasMore
     ? `<nav class="dq-pager" aria-label="Pages of runs">${list.page > 1 ? `<a class="dis-btn dis-btn--sm" href="${base}${runsQuery(list.environment, list.page - 1)}">Newer runs</a>` : ''}${
       list.hasMore ? `<a class="dis-btn dis-btn--sm" href="${base}${runsQuery(list.environment, list.page + 1)}">Older runs</a>` : ''}</nav>`
@@ -338,6 +392,7 @@ QA_QUALITY_TOKEN=${escape(v.created.value)}</code></pre></div></div>`
   return `<h1 class="dis-h1">${escape(v.project.name)}</h1>
 <p class="dis-lead">Project id <span class="dis-mono">${escape(v.project.slug)}</span> · created by ${escape(v.project.createdBy)} on ${escape(day(v.project.createdAt))}</p>
 ${problemBanner(v.problem)}${created}
+${v.project.executions ? '' : projectGuide(v, working)}
 <div class="dis-cards">
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Runs received</span><span class="dis-stat__value">${v.project.executions}</span><span class="dis-stat__note">kept ${v.retentionDays} days; the newest per environment stays</span></div></section>
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Last run received</span><span class="dis-stat__value dq-stat-text">${v.project.lastUploadAt ? escape(day(v.project.lastUploadAt)) : 'None yet'}</span><span class="dis-stat__note">${v.project.lastUploadAt ? escape(when(v.project.lastUploadAt)) : 'set up a token below'}</span></div></section>
@@ -345,12 +400,12 @@ ${problemBanner(v.problem)}${created}
 </div>
 ${runsSection(base, v.runs)}
 ${storiesSection(base, v)}
-<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Upload tokens</h2><span class="dis-muted">for QA_QUALITY_TOKEN</span></div>
+<section class="dis-frame" id="upload-tokens"><div class="dis-frame__head"><h2 class="dis-frame__title">Upload tokens</h2><span class="dis-muted">for QA_QUALITY_TOKEN</span></div>
 <div class="dis-card dis-card--pad-lg">${tokenTable}${tokenForm}</div></section>
-<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">How runs get here</h2></div>
+${v.project.executions ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">How runs get here</h2></div>
 <div class="dis-card dis-card--pad-lg dq-empty"><ol><li>Set <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and <code>QA_QUALITY_TOKEN</code> (an upload token of this project) where <code>qa test</code> runs.</li>
 <li>Each finished run then sends its results, its report and its JUnit file here; <code>--no-upload</code> skips one run, <code>qa execution upload &lt;id&gt;</code> sends one again.</li>
-<li>Each run's page shows its test cases, the acceptance criteria they cover and its report.</li></ol></div></section>
+<li>Each run's page shows its test cases, the acceptance criteria they cover and its report.</li></ol></div></section>` : ''}
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Activity</h2><span class="dis-muted">latest 20</span></div>
 <div class="dis-card dis-card--pad-lg">${activity}</div></section>
 ${remove}`;
