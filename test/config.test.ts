@@ -35,3 +35,12 @@ test('names the variable that is missing or wrong', () => {
   }
   assert.throws(() => loadConfig({ ...env, PORT: 'x' }), /PORT/);
 });
+
+test("DEFINITION_URL is optional and must be DI Definition's https origin", () => {
+  assert.equal(loadConfig(env).definitionUrl, null);
+  assert.equal(loadConfig({ ...env, DEFINITION_URL: 'https://definition.example.test/' }).definitionUrl, 'https://definition.example.test');
+  assert.equal(loadConfig({ ...env, DEFINITION_URL: 'http://localhost:4317' }).definitionUrl, 'http://localhost:4317');
+  for (const bad of ['http://definition.example.test', 'https://definition.example.test/api', 'https://definition.example.test/?x=1', 'not a url', 'https://u:p@definition.example.test']) {
+    assert.throws(() => loadConfig({ ...env, DEFINITION_URL: bad }), /DEFINITION_URL/, bad);
+  }
+});

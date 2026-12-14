@@ -7,6 +7,7 @@
  * (never a token or a value from the answer) and the page shows the switcher without applications. Same rules as DI
  * Release Control's `src/auth/suite-apps.ts`.
  */
+import { SuiteServiceError, suiteServiceClient, type SuiteClientConfig } from '../suite-service.ts';
 
 export interface SuiteApp {
   app: string;
@@ -25,18 +26,12 @@ export interface SuiteAppsSource {
   forPerson(organization: string, sub: string): Promise<SuiteAppsList | null>;
 }
 
-export interface SuiteAppsConfig {
-  issuer: string;
-  clientId: string;
-  clientSecret: string;
-}
+export type SuiteAppsConfig = SuiteClientConfig;
 
 const TIMEOUT_MS = 3000;
 const MAX_BYTES = 64 * 1024;
 export const SUITE_APPS_CACHE_MS = 5 * 60_000;
 export const SUITE_APPS_FAILURE_MS = 60_000;
-const DISCOVERY_MS = 60 * 60_000;
-const TOKEN_MARGIN_MS = 30_000;
 const MAX_ENTRIES = 500;
 const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ORGANIZATION = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -48,7 +43,7 @@ export const CONTRACT_PATTERNS = { organization: ORGANIZATION, generated_at: GEN
 const APP_KEYS = ['access', 'app', 'name', 'url'];
 const LIST_KEYS = ['applications', 'generated_at', 'organization'];
 
-class SuiteAppsError extends Error {}
+class SuiteAppsError extends SuiteServiceError {}
 
 /** Length in code points, as JSON Schema's maxLength counts it. */
 const codePoints = (text: string) => Array.from(text).length;
@@ -74,60 +69,12 @@ export function parseApplications(v: unknown): SuiteAppsList {
 }
 
 export function suiteApps(config: SuiteAppsConfig, options: { fetchImpl?: typeof fetch; now?: () => number; log?: (reason: string) => void } = {}): SuiteAppsSource {
-  const http = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => {});
   const applicationsUrl = `${new URL(config.issuer).origin}/api/suite/applications`;
   const cache = new Map<string, { value: SuiteAppsList | null; until: number }>();
-  let discovery: { tokenEndpoint: string; at: number } | undefined;
-  let token: { value: string; until: number } | undefined;
-
-  const request = async (url: string, init: RequestInit = {}) => {
-    const res = await http(url, {
-      ...init,
-      redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { accept: 'application/json', ...(init.headers as Record<string, string>) },
-    });
-    const text = await res.text();
-    if (Buffer.byteLength(text) > MAX_BYTES) throw new SuiteAppsError(`${new URL(url).pathname} answered more than ${MAX_BYTES} bytes`);
-    const json = () => {
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        throw new SuiteAppsError(`${new URL(url).pathname} answered something other than JSON`);
-      }
-    };
-    return { status: res.status, ok: res.ok, json };
-  };
-
-  const tokenEndpoint = async (): Promise<string> => {
-    if (discovery && now() - discovery.at < DISCOVERY_MS) return discovery.tokenEndpoint;
-    const res = await request(`${config.issuer}/.well-known/openid-configuration`);
-    if (!res.ok) throw new SuiteAppsError(`the identity service's metadata answered HTTP ${res.status}`);
-    const meta = res.json();
-    if (!isRecord(meta) || meta.issuer !== config.issuer) throw new SuiteAppsError('the identity service names another issuer');
-    if (typeof meta.token_endpoint !== 'string' || !meta.token_endpoint.startsWith(`${new URL(config.issuer).origin}/`)) {
-      throw new SuiteAppsError('the identity service gave no token endpoint of its own');
-    }
-    discovery = { tokenEndpoint: meta.token_endpoint, at: now() };
-    return meta.token_endpoint;
-  };
-
-  const accessToken = async (): Promise<string> => {
-    if (token && now() < token.until) return token.value;
-    const res = await request(await tokenEndpoint(), {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: config.clientId, client_secret: config.clientSecret }).toString(),
-    });
-    if (!res.ok) throw new SuiteAppsError(`the token endpoint answered HTTP ${res.status}`);
-    const body = res.json();
-    if (!isRecord(body) || typeof body.access_token !== 'string' || !body.access_token) throw new SuiteAppsError('the token endpoint sent no access token');
-    const seconds = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 60;
-    token = { value: body.access_token, until: now() + Math.max(0, seconds * 1000 - TOKEN_MARGIN_MS) };
-    return token.value;
-  };
+  const client = suiteServiceClient(config, { fetchImpl: options.fetchImpl, now, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+  const { request, accessToken } = client;
 
   const fetchList = async (organization: string, sub: string): Promise<SuiteAppsList | null> => {
     const url = `${applicationsUrl}?${new URLSearchParams({ organization, sub })}`;
@@ -135,7 +82,7 @@ export function suiteApps(config: SuiteAppsConfig, options: { fetchImpl?: typeof
     let res = await ask();
     // A token the identity service no longer takes (restarted, key rotated): one more try with a new one.
     if (res.status === 401) {
-      token = undefined;
+      client.dropToken();
       res = await ask();
     }
     if (res.status === 404) return null; // not a member of that organization
@@ -157,7 +104,7 @@ export function suiteApps(config: SuiteAppsConfig, options: { fetchImpl?: typeof
         value = await fetchList(organization, sub);
       } catch (err) {
         ttl = SUITE_APPS_FAILURE_MS;
-        log(err instanceof SuiteAppsError ? err.message : `${(err as Error)?.name ?? 'error'}: the identity service is not reachable`);
+        log(err instanceof SuiteServiceError ? err.message : `${(err as Error)?.name ?? 'error'}: the identity service is not reachable`);
       }
       if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value!);
       cache.set(key, { value, until: now() + ttl });

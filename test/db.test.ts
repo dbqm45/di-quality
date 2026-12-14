@@ -24,7 +24,7 @@ test('migrations apply once and sessions are kept until they expire or end', { s
   const pool = await freshPool();
   try {
     const [first, second] = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql']);
+    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql']);
     const store = postgresSessionStore(pool);
     const now = new Date();
     const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'] }, csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
@@ -97,6 +97,26 @@ async function storeRules(store: QualityStore, count: (table: string) => Promise
     'AC-2 login.ok passed', 'AC-2 login.wrong-password failed', 'AC-10 login.ok passed', 'AC-10 login.wrong-password failed',
   ]);
   assert.deepEqual(await store.runCriteria(globex.id, 'new-qa'), []);
+
+  // Stories (step Q4): the keys the runs name, the latest run first; the newest run per environment and criterion.
+  assert.deepEqual((await store.stories(p.id, 10)).map((x) => [x.key, x.runs]), [['PAY-124', 4], ['PAY-125', 4]]);
+  assert.deepEqual((await store.stories(p.id, 1)).map((x) => x.key), ['PAY-124'], 'a tie on time goes by key');
+  assert.deepEqual(await store.stories(globex.id, 10), []);
+  assert.deepEqual((await store.storyRuns(p.id, 'PAY-124', 2)).map((r) => r.id), ['new-qa', 'old-qa-2']);
+  assert.deepEqual(await store.storyRuns(p.id, 'PAY-999', 5), []);
+  const coverage = (await store.storyCoverage(p.id, 'PAY-124')).map((c) => `${c.environment} ${c.criterion} ${c.runId} ${c.cases.map((x) => `${x.testCase}=${x.status}`).join(',')}`);
+  assert.deepEqual(coverage, [
+    'prod AC-2 only-prod login.ok=passed,login.wrong-password=failed',
+    'qa AC-2 new-qa login.ok=passed,login.wrong-password=failed',
+    'qa AC-10 new-qa login.ok=passed,login.wrong-password=failed',
+  ], 'qa AC-2 from new-qa, not the older old-qa-2; AC-2 before AC-10');
+  assert.deepEqual(await store.storyCoverage(globex.id, 'PAY-124'), []);
+  assert.equal((await store.project('acme', 'shop'))!.definitionWorkspace, 'default');
+  await store.setDefinitionWorkspace(p.id, 'payments', 'Ola', t0);
+  assert.equal((await store.project('acme', 'shop'))!.definitionWorkspace, 'payments');
+  assert.equal((await store.project('globex', 'shop'))!.definitionWorkspace, 'default');
+  assert.ok((await store.events(p.id, 50)).some((e) => e.kind === 'definition_workspace_set' && e.subject === 'payments' && e.actor === 'Ola'));
+
   assert.ok((await store.tokens(p.id)).find((t) => t.label === 'CI 1')!.lastUsedAt);
 
   // 90 days after the last run: the two old qa runs go; the newest qa run and prod's only run stay, however old.
@@ -112,6 +132,24 @@ async function storeRules(store: QualityStore, count: (table: string) => Promise
   assert.equal(await count('execution_files'), 0);
   assert.equal(await store.tokenGrant('h1', t0), null);
   assert.equal((await store.projects('globex')).length, 1, 'the same id in another organization stays');
+}
+
+/** A cancelled test case is kept with its criterion; a criterion only an older run names keeps that run. */
+async function storyRules(store: QualityStore) {
+  const t0 = new Date('2026-09-01T10:00:00Z');
+  const p = await store.createProject({ organization: 'acme', slug: 'cart', name: 'Cart', createdBy: 'Ola' }, t0);
+  await store.createToken(p.id, { hash: 'cart-1', label: 'CI', createdBy: 'Ola', expiresAt: new Date(t0.getTime() + DAY) }, t0);
+  const grant = (await store.tokenGrant('cart-1', t0))!;
+  const save = (over: Parameters<typeof upload>[0]) => {
+    const u = parseUpload(upload({ project: 'cart', ...over }));
+    return store.saveExecution(grant, u.record, u.files, u.criteria, t0);
+  };
+  await save({ id: 'a', finished: '2026-12-01T09:00:00Z', tags: ['CART-7:AC-1', 'CART-7:AC-3'] });
+  await save({ id: 'b', finished: '2026-12-02T09:00:00Z', tags: ['CART-7:AC-1'], cases: [{ id: 'cart.later', status: 'cancelled' }] });
+  assert.deepEqual((await store.storyCoverage(p.id, 'CART-7')).map((c) => `${c.criterion} ${c.runId} ${c.cases.map((x) => x.status).join(',')}`), [
+    'AC-1 b cancelled', 'AC-3 a passed,failed',
+  ]);
+  assert.deepEqual((await store.stories(p.id, 10)).map((x) => [x.key, x.runs]), [['CART-7', 2], ['PAY-125', 2]]);
 }
 
 test('the Postgres store keeps the rules', { skip }, async () => {
@@ -130,6 +168,7 @@ test('the Postgres store keeps the rules', { skip }, async () => {
     } finally {
       other.release();
     }
+    await storyRules(store);
   } finally {
     await pool.end();
   }
@@ -141,4 +180,5 @@ test('the memory store keeps the same rules', async () => {
     if (table === 'execution_files') return store.executions.reduce((n, e) => n + e.files.length, 0);
     return store.executions.reduce((n, e) => n + e.criteria.length, 0);
   });
+  await storyRules(store);
 });

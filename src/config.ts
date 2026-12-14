@@ -22,6 +22,11 @@ export interface Config {
   publicUrl: string;
   /** Days a run is kept (QUALITY_RETENTION_DAYS, 7–730, default 90); each project and environment's newest stays. */
   retentionDays: number;
+  /**
+   * DI Definition's address (DEFINITION_URL, optional), e.g. https://definition.example.com: a story's acceptance
+   * criteria come from there. Unset, a story page shows the results from the tests' tags alone.
+   */
+  definitionUrl: string | null;
   /** Version reported by GET /health. */
   version: string;
 }
@@ -58,6 +63,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
   if (!Number.isInteger(retentionDays) || retentionDays < 7 || retentionDays > 730) {
     throw new ConfigError('QUALITY_RETENTION_DAYS must be a whole number of days from 7 to 730');
   }
+  const definitionText = env.DEFINITION_URL?.trim();
+  let definitionUrl: string | null = null;
+  if (definitionText) {
+    let d: URL;
+    try {
+      d = new URL(definitionText);
+    } catch {
+      throw new ConfigError('DEFINITION_URL must be an address like https://definition.example.com');
+    }
+    if ((!/^https:\/\//.test(definitionText) && !LOCAL.test(`${definitionText.replace(/\/+$/, '')}/`)) || d.pathname !== '/' || d.search || d.hash || d.username || d.password) {
+      throw new ConfigError('DEFINITION_URL must be the https:// origin of DI Definition, without a path (http:// only for localhost)');
+    }
+    definitionUrl = d.origin;
+  }
   return {
     port,
     host: env.HOST?.trim() || '127.0.0.1',
@@ -70,6 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     oidcServiceClients: list(env.OIDC_SERVICE_CLIENTS),
     publicUrl: parsed.origin,
     retentionDays,
+    definitionUrl,
     version,
   };
 }

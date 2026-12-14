@@ -18,6 +18,24 @@ export interface Project {
   createdAt: Date;
   executions: number;
   lastUploadAt: Date | null;
+  /** The DI Definition workspace its stories are read from (`default` unless an editor set another). */
+  definitionWorkspace: string;
+}
+
+/** A story the project's runs name (a `@KEY` or `@KEY:AC-n` tag, or the run's items). */
+export interface StorySummary {
+  key: string;
+  runs: number;
+  lastRunAt: Date;
+}
+
+/** The newest run in one environment that names one criterion of a story, with its test cases for it. */
+export interface CriterionCoverage {
+  environment: string;
+  criterion: string;
+  runId: string;
+  runAt: Date;
+  cases: { testCase: string; status: string }[];
 }
 
 export interface UploadToken {
@@ -31,7 +49,7 @@ export interface UploadToken {
 }
 
 export interface ProjectEvent {
-  kind: 'project_created' | 'token_created' | 'token_revoked' | 'execution_received';
+  kind: 'project_created' | 'token_created' | 'token_revoked' | 'execution_received' | 'definition_workspace_set';
   actor: string;
   subject: string;
   at: Date;
@@ -78,6 +96,14 @@ export interface QualityStore {
   runCriteria(projectId: number, id: string): Promise<CriterionResult[]>;
   /** Removes runs uploaded before `before`, except each project and environment's newest; gives how many went. */
   removeOldExecutions(before: Date): Promise<number>;
+  /** Sets the DI Definition workspace of the project's stories and notes who did it. */
+  setDefinitionWorkspace(projectId: number, workspace: string, by: string, now: Date): Promise<void>;
+  /** The stories the project's runs name, the latest run first, at most `limit`. */
+  stories(projectId: number, limit: number): Promise<StorySummary[]>;
+  /** The newest runs (at most `limit`) that name a story. */
+  storyRuns(projectId: number, key: string, limit: number): Promise<Run[]>;
+  /** Per environment and criterion of a story, the newest run that names it (environment, then AC-n by number). */
+  storyCoverage(projectId: number, key: string): Promise<CriterionCoverage[]>;
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -105,6 +131,7 @@ const byCriterion = (a: CriterionResult, b: CriterionResult) =>
 export function memoryQualityStore() {
   let seq = 0;
   const projects: Omit<Project, 'executions' | 'lastUploadAt'>[] = [];
+  const at = (e: MemoryExecution) => e.record.finishedAt ?? e.uploadedAt;
   const tokens: (UploadToken & { projectId: number; hash: string })[] = [];
   const executions: MemoryExecution[] = [];
   const events: (ProjectEvent & { projectId: number })[] = [];
@@ -125,7 +152,7 @@ export function memoryQualityStore() {
     },
     async createProject(input, now) {
       if (projects.some((p) => p.organization === input.organization && p.slug === input.slug)) throw new ConflictError('taken');
-      const p = { id: ++seq, ...input, createdAt: now };
+      const p = { id: ++seq, ...input, createdAt: now, definitionWorkspace: 'default' };
       projects.push(p);
       events.push({ projectId: p.id, kind: 'project_created', actor: input.createdBy, subject: input.name, at: now });
       return withCounts(p);
@@ -212,6 +239,44 @@ export function memoryQualityStore() {
       }
       return removed;
     },
+    async setDefinitionWorkspace(projectId, workspace, by, now) {
+      const p = projects.find((x) => x.id === projectId);
+      if (!p) return;
+      p.definitionWorkspace = workspace;
+      events.push({ projectId, kind: 'definition_workspace_set', actor: by, subject: workspace, at: now });
+    },
+    async stories(projectId, limit) {
+      const found = new Map<string, StorySummary>();
+      for (const e of executions.filter((x) => x.projectId === projectId)) {
+        for (const key of new Set(e.record.items)) {
+          const s = found.get(key);
+          if (!s) found.set(key, { key, runs: 1, lastRunAt: at(e) });
+          else {
+            s.runs++;
+            if (at(e) > s.lastRunAt) s.lastRunAt = at(e);
+          }
+        }
+      }
+      return [...found.values()].sort((a, b) => b.lastRunAt.getTime() - a.lastRunAt.getTime() || byCode(a.key, b.key)).slice(0, limit);
+    },
+    async storyRuns(projectId, key, limit) {
+      return executions.filter((e) => e.projectId === projectId && e.record.items.includes(key)).sort(newestFirst).slice(0, limit).map(asRun);
+    },
+    async storyCoverage(projectId, key) {
+      const newest = new Map<string, { e: MemoryExecution; criterion: string }>();
+      for (const e of executions.filter((x) => x.projectId === projectId).sort(newestFirst)) {
+        for (const c of e.criteria.filter((x) => x.storyKey === key)) {
+          const k = `${e.record.environment} ${c.criterion}`;
+          if (!newest.has(k)) newest.set(k, { e, criterion: c.criterion });
+        }
+      }
+      return [...newest.values()]
+        .map(({ e, criterion }) => ({
+          environment: e.record.environment, criterion, runId: e.record.id, runAt: at(e),
+          cases: e.criteria.filter((c) => c.storyKey === key && c.criterion === criterion).sort(byCriterion).map((c) => ({ testCase: c.testCase, status: c.status })),
+        }))
+        .sort((a, b) => byCode(a.environment, b.environment) || criterionNumber(a.criterion) - criterionNumber(b.criterion) || byCode(a.criterion, b.criterion));
+    },
   };
   return store;
 }
@@ -225,14 +290,15 @@ interface ProjectRow {
   created_at: Date;
   executions: string;
   last_upload_at: Date | null;
+  definition_workspace: string;
 }
 
 const project = (r: ProjectRow): Project => ({
   id: Number(r.id), organization: r.organization, slug: r.slug, name: r.name, createdBy: r.created_by, createdAt: r.created_at,
-  executions: Number(r.executions), lastUploadAt: r.last_upload_at,
+  executions: Number(r.executions), lastUploadAt: r.last_upload_at, definitionWorkspace: r.definition_workspace,
 });
 
-const PROJECT_SELECT = `SELECT p.id, p.organization, p.slug, p.name, p.created_by, p.created_at,
+const PROJECT_SELECT = `SELECT p.id, p.organization, p.slug, p.name, p.created_by, p.created_at, p.definition_workspace,
   (SELECT count(*) FROM executions e WHERE e.project_id = p.id) AS executions,
   (SELECT max(e.uploaded_at) FROM executions e WHERE e.project_id = p.id) AS last_upload_at
   FROM projects p`;
@@ -316,7 +382,7 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
         );
         if (!rows[0]) throw new ConflictError('taken');
         await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'project_created', $2, $3, $4)", [rows[0].id, input.createdBy, input.name, now]);
-        return { id: Number(rows[0].id), ...input, createdAt: now, executions: 0, lastUploadAt: null };
+        return { id: Number(rows[0].id), ...input, createdAt: now, executions: 0, lastUploadAt: null, definitionWorkspace: 'default' };
       });
     },
     async deleteProject(projectId) {
@@ -448,6 +514,51 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
         await c.query("DELETE FROM project_events WHERE at < $1 AND kind = 'execution_received'", [before]);
         return rowCount ?? 0;
       });
+    },
+    async setDefinitionWorkspace(projectId, workspace, by, now) {
+      await inTransaction(pool, async (c) => {
+        const { rowCount } = await c.query('UPDATE projects SET definition_workspace = $2 WHERE id = $1', [projectId, workspace]);
+        if (!rowCount) return;
+        await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'definition_workspace_set', $2, $3, $4)", [projectId, by, workspace, now]);
+      });
+    },
+    async stories(projectId, limit) {
+      const { rows } = await pool.query<{ key: string; runs: string; last_run_at: Date }>(
+        `SELECT k.key, count(*) AS runs, max(coalesce(e.finished_at, e.uploaded_at)) AS last_run_at
+         FROM executions e CROSS JOIN LATERAL (SELECT DISTINCT unnest(e.items) AS key) k
+         WHERE e.project_id = $1 GROUP BY k.key ORDER BY last_run_at DESC, k.key COLLATE "C" LIMIT $2`,
+        [projectId, limit],
+      );
+      return rows.map((r) => ({ key: r.key, runs: Number(r.runs), lastRunAt: r.last_run_at }));
+    },
+    async storyRuns(projectId, key, limit) {
+      const { rows } = await pool.query<RunRow>(
+        `SELECT ${RUN_COLUMNS} FROM executions WHERE project_id = $1 AND items @> ARRAY[$2::text]
+         ORDER BY coalesce(finished_at, uploaded_at) DESC, id COLLATE "C" DESC LIMIT $3`,
+        [projectId, key, limit],
+      );
+      return rows.map(run);
+    },
+    async storyCoverage(projectId, key) {
+      const { rows } = await pool.query<{ environment: string; criterion: string; run_id: string; run_at: Date; test_case: string; status: string }>(
+        `WITH newest AS (
+           SELECT DISTINCT ON (e.environment, c.criterion) e.environment, c.criterion, e.id AS run_id, coalesce(e.finished_at, e.uploaded_at) AS run_at
+           FROM criterion_results c JOIN executions e ON e.project_id = c.project_id AND e.id = c.execution_id
+           WHERE c.project_id = $1 AND c.story_key = $2
+           ORDER BY e.environment, c.criterion, coalesce(e.finished_at, e.uploaded_at) DESC, e.id COLLATE "C" DESC
+         )
+         SELECT n.environment, n.criterion, n.run_id, n.run_at, c.test_case, c.status FROM newest n
+         JOIN criterion_results c ON c.project_id = $1 AND c.execution_id = n.run_id AND c.story_key = $2 AND c.criterion = n.criterion
+         ORDER BY n.environment COLLATE "C", coalesce((substring(n.criterion from '[0-9]+$'))::int, 0), n.criterion COLLATE "C", c.test_case COLLATE "C"`,
+        [projectId, key],
+      );
+      const out: CriterionCoverage[] = [];
+      for (const r of rows) {
+        const last = out.at(-1);
+        if (last && last.environment === r.environment && last.criterion === r.criterion) last.cases.push({ testCase: r.test_case, status: r.status });
+        else out.push({ environment: r.environment, criterion: r.criterion, runId: r.run_id, runAt: r.run_at, cases: [{ testCase: r.test_case, status: r.status }] });
+      }
+      return out;
     },
   };
 }

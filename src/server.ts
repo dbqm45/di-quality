@@ -8,6 +8,7 @@ import { DAY_MS, runRetentionLocked } from './quality/retention.ts';
 import { postgresQualityStore } from './quality/store.ts';
 import { postgresSessionStore } from './web/sessions.ts';
 import { suiteApps } from './web/suite-apps.ts';
+import { definitionSource } from './quality/definition.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const config = loadConfig(process.env, version);
@@ -39,6 +40,12 @@ const app = buildApp({
       { issuer: config.oidcIssuer, clientId: config.oidcAudience, clientSecret: config.oidcClientSecret },
       { log: (reason) => app.log.warn({ reason }, 'the suite app switcher could not read the applications list') },
     ),
+    definition: config.definitionUrl
+      ? definitionSource(
+        { issuer: config.oidcIssuer, clientId: config.oidcAudience, clientSecret: config.oidcClientSecret, definitionUrl: config.definitionUrl },
+        { log: (reason) => app.log.warn({ reason }, "a story's criteria could not be read from DI Definition") },
+      )
+      : undefined,
   },
   api: { store, publicUrl: config.publicUrl },
   logger: true,

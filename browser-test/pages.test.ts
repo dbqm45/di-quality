@@ -8,6 +8,18 @@ import { SESSION_COOKIE } from '../src/web/routes.ts';
 import { newUploadToken, parseUpload } from '../src/quality/model.ts';
 import { upload } from '../test/quality-fixtures.ts';
 import { setup, signIn } from '../test/web-fixtures.ts';
+import type { DefinitionSource, StoryLookup } from '../src/quality/definition.ts';
+
+/** DI Definition knows PAY-124; PAY-125 is not found there, PAY-126 asks while it cannot be reached. */
+const DEFINITION: Record<string, StoryLookup> = {
+  'PAY-124': { state: 'found', story: { key: 'PAY-124', type: 'story', title: 'Delete a saved card from the wallet', url: 'https://definition.example.test/#/item/PAY-124', criteria: [
+    { id: 'AC-1', text: 'The user can delete a saved card from the wallet page' },
+    { id: 'AC-2', text: 'A deleted card disappears from every payment form at once' },
+    { id: 'AC-3', text: 'Deleting the only saved card leaves the wallet empty without an error' },
+  ] } },
+  'PAY-126': { state: 'unavailable', reason: 'timeout' },
+};
+const definition: DefinitionSource = { story: async (_org, _ws, key) => DEFINITION[key] ?? { state: 'unknown' } };
 
 /**
  * DI Quality's pages in Chromium: the real routes on 127.0.0.1 with the fakes of the unit tests, every page at a
@@ -36,7 +48,7 @@ before(async () => {
     { app: 'di-definition', name: 'DI Definition', url: 'https://definition.example.test/', access: false },
     { app: 'di-quality', name: 'DI Quality', url: 'https://quality.example.test/', access: true },
     { app: 'di-channels', name: 'DI Channels', url: null, access: true },
-  ] } });
+  ] }, definition });
   session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
   // acme (editor) has a project with tokens and a run; globex (viewer) has none.
   const now = new Date();
@@ -51,7 +63,7 @@ before(async () => {
   const u = parseUpload(upload({ project: 'shop-web' }));
   await t.store.saveExecution(grant, u.record, u.files, u.criteria, now);
   // A second run in another environment, whose failure is one long word: the run page must wrap it.
-  const long = upload({ id: 'ex-20261214-0002', project: 'shop-web', environment: 'prod', finished: '2026-12-14T12:00:00Z', tags: ['PAY-124:AC-1', 'PAY-124:AC-2'] });
+  const long = upload({ id: 'ex-20261214-0002', project: 'shop-web', environment: 'prod', finished: '2026-12-14T12:00:00Z', tags: ['PAY-124:AC-1', 'PAY-124:AC-2', 'PAY-126:AC-1'] });
   long.results.results[1]!.failure!.message = `AssertionError:${'x'.repeat(400)}`;
   const v = parseUpload(long);
   await t.store.saveExecution(grant, v.record, v.files, v.criteria, now);
@@ -99,6 +111,9 @@ const PAGES: { name: string; path: string; signedIn: boolean; status?: number; o
   { name: 'project-prod', path: '/o/acme/p/shop-web?env=prod', signedIn: true },
   { name: 'run', path: '/o/acme/p/shop-web/e/ex-20261214-0001', signedIn: true },
   { name: 'run-long-failure', path: '/o/acme/p/shop-web/e/ex-20261214-0002', signedIn: true },
+  { name: 'story', path: '/o/acme/p/shop-web/s/PAY-124', signedIn: true },
+  { name: 'story-not-in-definition', path: '/o/acme/p/shop-web/s/PAY-125', signedIn: true },
+  { name: 'story-definition-down', path: '/o/acme/p/shop-web/s/PAY-126', signedIn: true },
   { name: 'run-missing', path: '/o/acme/p/shop-web/e/ex-nope', signedIn: true, status: 404 },
   { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar details.dis-menu-pop > summary' },
   { name: 'refused', path: '/o/initech', signedIn: true, status: 404 },

@@ -4,10 +4,11 @@ import { PAGE_CSP, REPORT_CSP } from '../src/web/routes.ts';
 import { AUDIENCE, token } from './helpers.ts';
 import { post, send, upload } from './quality-fixtures.ts';
 import { PUBLIC, perOrg, setup, signIn } from './web-fixtures.ts';
+import type { DefinitionSource, StoryLookup } from '../src/quality/definition.ts';
 
 /** Signed in with the given roles; the session's form token comes from the store, as the page would hold it. */
-async function as(roles: Record<string, string[]>) {
-  const s = setup({ accessToken: token({ organization: perOrg(roles) }) });
+async function as(roles: Record<string, string[]>, over: { definition?: DefinitionSource } = {}) {
+  const s = setup({ accessToken: token({ organization: perOrg(roles) }), ...over });
   const { cookie } = await signIn(s);
   const csrf = [...s.sessions.sessions.values()][0]!.csrf;
   const page = (url: string) => s.app.inject({ url, headers: { cookie: `dq_session=${cookie!}` } });
@@ -254,4 +255,136 @@ test("another organization's runs and reports are 404, even with the same projec
   await s.form('/o/acme/projects', { name: 'Shop', slug: 'shop' });
   assert.equal((await s.page('/o/acme/p/shop/e/ex-1')).statusCode, 404, "acme's shop has no such run");
   assert.equal((await s.page('/o/acme/p/shop/e/ex-1/report.html')).statusCode, 404);
+});
+
+/** A DI Definition that answers from a table by organization, workspace and key, and notes what it was asked. */
+function fakeDefinition(table: Record<string, StoryLookup>) {
+  const asked: string[] = [];
+  const definition: DefinitionSource = {
+    story: async (organization, workspace, key) => {
+      asked.push(`${organization} ${workspace} ${key}`);
+      return table[`${organization} ${workspace} ${key}`] ?? { state: 'unknown' };
+    },
+  };
+  return { definition, asked };
+}
+
+const PAY_124: StoryLookup = {
+  state: 'found',
+  story: {
+    key: 'PAY-124', type: 'story', title: 'Delete saved <card>', url: 'https://definition.example.test/#/item/PAY-124',
+    criteria: [{ id: 'AC-1', text: 'The user can delete a saved card' }, { id: 'AC-2', text: 'The card <b>disappears</b>' }],
+  },
+};
+
+test("a project lists the stories its runs name; a story's page shows DI Definition's criteria and each one's newest result per environment", async () => {
+  const d = fakeDefinition({ 'acme default PAY-124': PAY_124 });
+  const s = await as({ acme: ['editor'] }, d);
+  const t = await withToken(s);
+  await send(s.app, t, upload({ id: 'ex-1', finished: '2026-12-13T10:00:00Z', tags: ['PAY-124:AC-2'], cases: [{ id: 'a', status: 'passed' }] }));
+  await send(s.app, t, upload({ id: 'ex-2', finished: '2026-12-14T10:00:00Z', tags: ['PAY-124:AC-2', 'PAY-124:AC-7'] }));
+  await send(s.app, t, upload({ id: 'ex-3', environment: 'prod', finished: '2026-12-14T11:00:00Z', tags: ['PAY-124:AC-2'], cases: [{ id: 'a', status: 'passed' }, { id: 'b', status: 'cancelled' }] }));
+  const project = await s.page('/o/acme/p/shop');
+  assert.match(project.body, /<h2 class="dis-frame__title">Stories<\/h2>/);
+  assert.match(project.body, /<a class="dis-mono" href="\/o\/acme\/p\/shop\/s\/PAY-124">PAY-124<\/a><\/td><td>3<\/td>/);
+  assert.match(project.body, /href="\/o\/acme\/p\/shop\/s\/PAY-125"/, 'an item of the run context is a story too');
+  assert.match(project.body, /Criteria and titles come from DI Definition, workspace <span class="dis-mono">default<\/span>/);
+
+  const story = await s.page('/o/acme/p/shop/s/PAY-124');
+  assert.equal(story.statusCode, 200);
+  assert.equal(story.headers['content-security-policy'], PAGE_CSP);
+  assert.deepEqual(d.asked, ['acme default PAY-124']);
+  assert.match(story.body, /<h1 class="dis-h1 dq-break">Delete saved &lt;card&gt;<\/h1>/);
+  assert.match(story.body, /<title>PAY-124 · Shop · Projects · acme · DI Quality<\/title>/);
+  assert.match(story.body, /<a href="https:\/\/definition.example.test\/#\/item\/PAY-124" rel="noopener noreferrer">Open in DI Definition<\/a>/);
+  assert.match(story.body, /The card &lt;b&gt;disappears&lt;\/b&gt;/);
+  assert.doesNotMatch(story.body, /<b>disappears|<card>|<script|style=/);
+  // Columns prod, qa; AC-1 has no test anywhere; AC-2 failed on qa in the newest run (ex-2), passed on prod (a cancelled case does not count).
+  assert.match(story.body, /<th scope="col">Criterion<\/th><th scope="col">prod<\/th><th scope="col">qa<\/th>/);
+  const row = (id: string) => new RegExp(`<tr><th scope="row" class="dq-rowhead"><span class="dis-mono">${id}</span>.*?</tr>`, 's').exec(story.body)?.[0] ?? '';
+  assert.equal((row('AC-1').match(/No test/g) ?? []).length, 2);
+  assert.match(row('AC-2'), /<td>.*Passed.*href="\/o\/acme\/p\/shop\/e\/ex-3".*1 passed<\/span><\/td><td>.*Failed.*href="\/o\/acme\/p\/shop\/e\/ex-2".*1 passed · 1 failed/s);
+  assert.match(row('AC-7'), /Unknown criterion/);
+  assert.match(row('AC-7'), /Failed/);
+  assert.match(story.body, /Runs naming PAY-124/);
+  assert.match(story.body, /href="\/o\/acme\/p\/shop\/e\/ex-1"/);
+
+  // The run page's criteria lead to the story.
+  assert.match((await s.page('/o/acme/p/shop/e/ex-2')).body, /<a class="dis-mono" href="\/o\/acme\/p\/shop\/s\/PAY-124">PAY-124<\/a>/);
+});
+
+test('without DI Definition, or when it fails or does not know the story, the page shows the tags\' results and says why', async () => {
+  const run = async (s: Awaited<ReturnType<typeof as>>) => send(s.app, await withToken(s), upload({ id: 'ex-1', tags: ['PAY-124:AC-2'] }));
+  const none = await as({ acme: ['viewer', 'editor'] });
+  await run(none);
+  const alone = await none.page('/o/acme/p/shop/s/PAY-124');
+  assert.equal(alone.statusCode, 200);
+  assert.match(alone.body, /Criteria from the tests only/);
+  assert.match(alone.body, /<h1 class="dis-h1 dq-break">PAY-124<\/h1>/);
+  assert.match(alone.body, /AC-2.*Failed/s);
+  assert.doesNotMatch(alone.body, /Unknown criterion|Open in DI Definition/);
+  assert.match((await none.page('/o/acme/p/shop')).body, /DI Definition is not connected to this service/);
+
+  const down = await as({ acme: ['editor'] }, fakeDefinition({ 'acme default PAY-124': { state: 'unavailable', reason: 'DI Definition answered HTTP 502' } }));
+  await run(down);
+  const failing = await down.page('/o/acme/p/shop/s/PAY-124');
+  assert.equal(failing.statusCode, 200);
+  assert.match(failing.body, /DI Definition cannot be reached/);
+  assert.doesNotMatch(failing.body, /HTTP 502/, 'the reason goes to the log, not the page');
+  assert.match(failing.body, /AC-2.*Failed/s);
+
+  const unknown = await as({ acme: ['editor'] }, fakeDefinition({}));
+  await run(unknown);
+  assert.match((await unknown.page('/o/acme/p/shop/s/PAY-124')).body, /Not found in DI Definition/);
+  assert.equal((await unknown.page('/o/acme/p/shop/s/PAY-999')).statusCode, 404, 'a story nobody knows');
+  assert.equal((await unknown.page('/o/acme/p/shop/s/pay-1')).statusCode, 404);
+  assert.equal((await unknown.page('/o/acme/p/nope/s/PAY-124')).statusCode, 404);
+});
+
+test("a story DI Definition knows but no run names yet shows its criteria as No test", async () => {
+  const s = await as({ acme: ['editor'] }, fakeDefinition({ 'acme default PAY-124': PAY_124 }));
+  await withToken(s);
+  const page = await s.page('/o/acme/p/shop/s/PAY-124');
+  assert.equal(page.statusCode, 200);
+  assert.match(page.body, /AC-1.*No test.*AC-2.*No test/s);
+  assert.match(page.body, /No run names this story/);
+});
+
+test("each organization asks DI Definition for its own stories; another organization's story is a 404", async () => {
+  const d = fakeDefinition({ 'acme default PAY-124': PAY_124 });
+  const s = await as({ acme: ['editor'], globex: ['editor'] }, d);
+  const t = await withToken(s);
+  await send(s.app, t, upload({ id: 'ex-1' }));
+  await s.form('/o/globex/projects', { name: 'Shop', slug: 'shop' });
+  const globex = await s.page('/o/globex/p/shop/s/PAY-124');
+  assert.equal(globex.statusCode, 404, "globex's project has no run naming it, and DI Definition does not know it there");
+  assert.deepEqual(d.asked, ['globex default PAY-124']);
+  const outsider = await as({ initech: ['admin'] }, d);
+  assert.equal((await outsider.page('/o/acme/p/shop/s/PAY-124')).statusCode, 404);
+});
+
+test('an editor sets the DI Definition workspace; a viewer cannot, nor a form from elsewhere; a bad id is refused', async () => {
+  const d = fakeDefinition({ 'acme payments PAY-124': PAY_124 });
+  const s = await as({ acme: ['editor'], globex: ['viewer', 'editor'] }, d);
+  const t = await withToken(s);
+  await send(s.app, t, upload({ id: 'ex-1' }));
+  assert.match((await s.page('/o/acme/p/shop')).body, /action="\/o\/acme\/p\/shop\/definition"/);
+  const bad = await s.form('/o/acme/p/shop/definition', { workspace: 'Payments!' });
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.body, /The DI Definition workspace is its id/);
+  assert.equal((await s.form('/o/acme/p/shop/definition', { workspace: 'payments' }, 'https://evil.example')).statusCode, 403);
+  const ok = await s.form('/o/acme/p/shop/definition', { workspace: 'payments' });
+  assert.equal(ok.statusCode, 303);
+  assert.equal(ok.headers.location, '/o/acme/p/shop');
+  const project = await s.page('/o/acme/p/shop');
+  assert.match(project.body, /value="payments"/);
+  assert.match(project.body, /set the DI Definition workspace to <span class="dis-mono">payments<\/span>/);
+  assert.match((await s.page('/o/acme/p/shop/s/PAY-124')).body, /Delete saved &lt;card&gt;/);
+  assert.deepEqual(d.asked, ['acme payments PAY-124']);
+
+  const viewer = await as({ acme: ['viewer'] }, d);
+  await viewer.store.createProject({ organization: 'acme', slug: 'shop', name: 'Shop', createdBy: 'Ola' }, new Date());
+  assert.doesNotMatch((await viewer.page('/o/acme/p/shop')).body, /\/definition"/);
+  assert.equal((await viewer.form('/o/acme/p/shop/definition', { workspace: 'other' })).statusCode, 403);
+  assert.equal((await viewer.store.project('acme', 'shop'))!.definitionWorkspace, 'default');
 });

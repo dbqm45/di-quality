@@ -3,8 +3,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TokenError, rolesIn, type Verifier } from '../auth/oidc.ts';
 import { WEB_ASSETS } from './assets.ts';
 import { ConflictError, type QualityStore, type RunFileName } from '../quality/store.ts';
-import { DEFAULT_TOKEN_DAYS, IDENTIFIER, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_DAYS, newUploadToken, projectProblem, runDetails } from '../quality/model.ts';
-import { ROLES, RUNS_PER_PAGE, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, type RunsList } from './pages.ts';
+import { DEFAULT_TOKEN_DAYS, IDENTIFIER, KEY, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_DAYS, newUploadToken, projectProblem, runDetails } from '../quality/model.ts';
+import { DEFINITION_WORKSPACE, type DefinitionSource } from '../quality/definition.ts';
+import { storyCoverage } from '../quality/coverage.ts';
+import { ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, type RunsList } from './pages.ts';
 import type { Session, SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
@@ -40,6 +42,8 @@ export interface WebInput {
   retentionDays: number;
   /** The suite's app switcher; without it the menu shows DI Quality alone. */
   suiteApps?: SuiteAppsSource;
+  /** A story's acceptance criteria from DI Definition; without it a story page shows the tags' results alone. */
+  definition?: DefinitionSource;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -301,16 +305,17 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     extra: { created?: { value: string; label: string; expiresAt: Date }; problem?: string } = {}, list: { environment?: string; page: number } = { page: 1 }) => {
     const project = await input.store.project(ctx.org, slug);
     if (!project) return html(reply, 404, refusal('No such project.'));
-    const [tokens, events, environments, found] = await Promise.all([
+    const [tokens, events, environments, found, stories] = await Promise.all([
       input.store.tokens(project.id),
       input.store.events(project.id, 20),
       input.store.environments(project.id),
       input.store.runs(project.id, { environment: list.environment, offset: (list.page - 1) * RUNS_PER_PAGE, limit: RUNS_PER_PAGE + 1 }),
+      input.store.stories(project.id, STORIES_SHOWN),
     ]);
     const runs: RunsList = { runs: found.slice(0, RUNS_PER_PAGE), environments, environment: list.environment, page: list.page, hasMore: found.length > RUNS_PER_PAGE };
     return html(reply, status, await shell(ctx, projectBody({
       org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, tokens, events, now: new Date(now()), publicUrl: origin,
-      retentionDays: input.retentionDays, runs, ...extra,
+      retentionDays: input.retentionDays, runs, stories, definition: !!input.definition, ...extra,
     }), [project.name]));
   };
 
@@ -353,6 +358,38 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     return html(reply, 200, await shell(ctx, runBody({
       org: ctx.org, project, run, details: runDetails(results), criteria, files: { junit: junit !== null, report: report !== null },
     }), [project.name, run.scenario ?? run.id]));
+  });
+
+  // A story: its criteria from DI Definition (in the project's workspace, for this organization only) and the newest
+  // result per environment from the runs that name them. DI Definition failing never fails the page.
+  app.get('/o/:org/p/:slug/s/:key', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    const { slug, key } = request.params as { slug: string; key: string };
+    const project = KEY.test(key) && key.length <= 50 ? await input.store.project(ctx.org, slug) : null;
+    if (!project) return html(reply, 404, refusal('No such story.'));
+    const [coverage, runs, lookup] = await Promise.all([
+      input.store.storyCoverage(project.id, key),
+      input.store.storyRuns(project.id, key, 20),
+      input.definition ? input.definition.story(ctx.org, project.definitionWorkspace, key) : Promise.resolve(null),
+    ]);
+    if (lookup?.state !== 'found' && !runs.length) return html(reply, 404, refusal('No such story: no run of this project names it.'));
+    const criteria = lookup?.state === 'found' ? lookup.story.criteria : null;
+    return html(reply, 200, await shell(ctx, storyBody({ org: ctx.org, project, key, lookup, coverage: storyCoverage(criteria, coverage), runs }), [project.name, key]));
+  });
+
+  app.post('/o/:org/p/:slug/definition', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const { slug } = request.params as { slug: string };
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    const workspace = field(request, 'workspace').trim();
+    if (!DEFINITION_WORKSPACE.test(workspace)) {
+      return projectPage(ctx, slug, reply, 400, { problem: "The DI Definition workspace is its id: lowercase letters, digits and '-', at most 40, like default." });
+    }
+    if (workspace !== project.definitionWorkspace) await input.store.setDefinitionWorkspace(project.id, workspace, ctx.session.name, new Date(now()));
+    return reply.redirect(`/o/${ctx.org}/p/${slug}`, 303);
   });
 
   const FILES: Record<string, { name: RunFileName; type: string; attachment: boolean }> = {
