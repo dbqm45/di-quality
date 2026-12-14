@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.2] - 2026-12-14
+
+### Added
+
+- show runs, their test cases and the sandboxed report (#3)
+
 ## [0.1.1] - 2026-12-14
 
 ### Added
