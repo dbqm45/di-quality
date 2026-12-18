@@ -9,6 +9,7 @@ import { postgresQualityStore } from './quality/store.ts';
 import { postgresSessionStore } from './web/sessions.ts';
 import { suiteApps } from './web/suite-apps.ts';
 import { definitionSource } from './quality/definition.ts';
+import { modelSource } from './quality/model-gateway.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const config = loadConfig(process.env, version);
@@ -48,6 +49,13 @@ const app = buildApp({
       : undefined,
   },
   api: { store, publicUrl: config.publicUrl },
+  model: {
+    store,
+    source: modelSource(
+      { issuer: config.oidcIssuer, clientId: config.oidcAudience, clientSecret: config.oidcClientSecret, modelClientId: config.modelClientId, modelClientSecret: config.modelClientSecret },
+      { log: (reason) => app.log.warn({ reason }, "the organization's model connection could not be read") },
+    ),
+  },
   logger: true,
 });
 

@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { TokenError, bearer, rolesIn, type Identity, type Verifier } from './auth/oidc.ts';
 import { executionRoutes, type ApiInput } from './quality/api.ts';
+import { modelRoutes, type ModelApiInput } from './quality/model-api.ts';
 import { webRoutes, type WebInput } from './web/routes.ts';
 
 declare module 'fastify' {
@@ -18,6 +19,8 @@ export interface AppInput {
   web?: Omit<WebInput, 'verifier'>;
   /** POST /api/v1/executions: runs `qa` sends with a project's upload token or a person's sign-in; left out, none. */
   api?: ApiInput;
+  /** GET /api/v1/model: the organization's model for `qa --assist`, with the same credentials as the runs; left out, none. */
+  model?: Omit<ModelApiInput, 'verifier'>;
   /** Fastify's logger; off in tests. */
   logger?: boolean;
 }
@@ -27,7 +30,8 @@ const BODY_LIMIT = 1024 * 1024;
 /**
  * Builds the service. Kept apart from `server.ts`, so tests drive it with `app.inject()` and no network.
  * Routes: GET /health, GET /api/me (any signed-in identity), POST /api/v1/executions (src/quality/api.ts, an upload
- * token or a person's token from qa login) and the pages of src/web/routes.ts.
+ * token or a person's token from qa login), GET /api/v1/model (src/quality/model-api.ts, the same credentials) and the
+ * pages of src/web/routes.ts.
  * Protect API routes with `requireIdentity` and, where needed, `requireRoleIn`.
  */
 export function buildApp(input: AppInput): FastifyInstance {
@@ -54,6 +58,7 @@ export function buildApp(input: AppInput): FastifyInstance {
   app.get('/api/me', { preHandler: requireIdentity(input.verifier) }, async (request) => request.identity);
 
   if (input.api) executionRoutes(app, { ...input.api, verifier: input.api.verifier ?? input.verifier });
+  if (input.model) modelRoutes(app, { ...input.model, verifier: input.verifier });
   if (input.web) webRoutes(app, { ...input.web, verifier: input.verifier });
 
   return app;

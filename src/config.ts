@@ -27,6 +27,13 @@ export interface Config {
    * criteria come from there. Unset, a story page shows the results from the tests' tags alone.
    */
   definitionUrl: string | null;
+  /**
+   * The model client for the organization's gateway (SUITE_MODEL_CLIENT_ID, default di-quality-model) and its secret
+   * (SUITE_MODEL_CLIENT_SECRET, optional): DI Quality hands `qa --assist` a token of it for a gateway that trusts suite
+   * tokens. Without the secret such a gateway gets no token and `qa` drafts without the model.
+   */
+  modelClientId: string;
+  modelClientSecret: string | null;
   /** Version reported by GET /health. */
   version: string;
 }
@@ -77,6 +84,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     }
     definitionUrl = d.origin;
   }
+  const modelClientId = env.SUITE_MODEL_CLIENT_ID?.trim() || 'di-quality-model';
+  if (!/^[a-z][a-z0-9-]{1,40}$/.test(modelClientId)) throw new ConfigError('SUITE_MODEL_CLIENT_ID must be a suite client id');
   return {
     port,
     host: env.HOST?.trim() || '127.0.0.1',
@@ -90,6 +99,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     publicUrl: parsed.origin,
     retentionDays,
     definitionUrl,
+    modelClientId,
+    modelClientSecret: env.SUITE_MODEL_CLIENT_SECRET?.trim() || null,
     version,
   };
 }

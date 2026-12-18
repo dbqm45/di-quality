@@ -28,6 +28,8 @@ export interface SuiteServiceClient {
   request(url: string, init?: RequestInit): Promise<SuiteAnswer>;
   /** This service's access token, from the cache or a new one. */
   accessToken(): Promise<string>;
+  /** The same token with when it stops being valid (ms since the epoch), for a caller that hands it on. */
+  token(): Promise<{ value: string; expiresAt: number }>;
   /** Forgets the cached token (the other service no longer takes it). */
   dropToken(): void;
 }
@@ -38,14 +40,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 export function suiteServiceClient(
   config: SuiteClientConfig,
-  options: { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number; maxBytes?: number } = {},
+  options: { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number; maxBytes?: number; tokenMarginMs?: number } = {},
 ): SuiteServiceClient {
   const http = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? 3000;
   const maxBytes = options.maxBytes ?? 64 * 1024;
   let discovery: { tokenEndpoint: string; at: number } | undefined;
-  let token: { value: string; until: number } | undefined;
+  const margin = options.tokenMarginMs ?? TOKEN_MARGIN_MS;
+  let token: { value: string; until: number; expiresAt: number } | undefined;
 
   const request = async (url: string, init: RequestInit = {}): Promise<SuiteAnswer> => {
     const res = await http(url, {
@@ -79,8 +82,8 @@ export function suiteServiceClient(
     return meta.token_endpoint;
   };
 
-  const accessToken = async (): Promise<string> => {
-    if (token && now() < token.until) return token.value;
+  const fresh = async (): Promise<{ value: string; expiresAt: number }> => {
+    if (token && now() < token.until) return token;
     const res = await request(await tokenEndpoint(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -90,13 +93,18 @@ export function suiteServiceClient(
     const body = res.json();
     if (!isRecord(body) || typeof body.access_token !== 'string' || !body.access_token) throw new SuiteServiceError('the token endpoint sent no access token');
     const seconds = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 60;
-    token = { value: body.access_token, until: now() + Math.max(0, seconds * 1000 - TOKEN_MARGIN_MS) };
-    return token.value;
+    const expiresAt = now() + seconds * 1000;
+    token = { value: body.access_token, until: expiresAt - Math.min(margin, seconds * 1000), expiresAt };
+    return token;
   };
 
   return {
     request,
-    accessToken,
+    accessToken: async () => (await fresh()).value,
+    token: async () => {
+      const t = await fresh();
+      return { value: t.value, expiresAt: t.expiresAt };
+    },
     dropToken: () => {
       token = undefined;
     },
