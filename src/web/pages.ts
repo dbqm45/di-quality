@@ -53,6 +53,9 @@ export const roleLabel = (roles: string[]): string => {
   return top ? top[0]!.toUpperCase() + top.slice(1) : 'Member';
 };
 
+/** The top bar's menus share a name, so the browser keeps one of them open at a time. */
+const TOP_MENUS = 'dq-top';
+
 /**
  * The suite's app switcher (di-contract 0.38.0): the person's applications in this organization from the identity
  * service, DI Quality marked as the current one. An application without access or without a page is shown locked. When
@@ -69,9 +72,27 @@ export function appSwitcher(list: SuiteAppsList | null): string {
       : `<span class="dis-swtile is-locked" data-app="${escape(a.app)}">${glyph}<span class="dis-swtile__note">no page here</span></span>`;
   });
   const foot = list ? '' : '<div class="dis-switcher__foot">The other applications cannot be shown right now.</div>';
-  return `<details class="dis-menu-pop"><summary class="dis-iconbtn" aria-label="DI Suite applications" title="DI Suite applications">${svg(ICONS.grid)}</summary>
+  return `<details class="dis-menu-pop" name="${TOP_MENUS}"><summary class="dis-iconbtn" aria-label="DI Suite applications" title="DI Suite applications">${svg(ICONS.grid)}</summary>
 <div class="dis-switcher"><div class="dis-switcher__head"><span class="dis-switcher__title">DI Suite</span></div>
 <div class="dis-switcher__card"><div class="dis-switcher__label">Applications</div><div class="dis-switcher__grid">${tiles.join('')}</div></div>${foot}</div></details>`;
+}
+
+/**
+ * The organization the person works in and, in the menu, their others with the role held in each: a form, because
+ * choosing one changes the session. Nothing for a person of one organization.
+ */
+export function orgSwitcher(session: Session, current: string): string {
+  const orgs = Object.keys(session.roles).sort();
+  if (orgs.length < 2) return '';
+  const tile = (o: string) => `<span class="dis-mark-tile dis-mark-tile--sm" aria-hidden="true">${escape(initials(o))}</span>`;
+  const items = orgs.map((o) => {
+    const inner = `${tile(o)}<span class="dis-snav__label">${escape(o)}</span><span class="dis-snav__state">${roleLabel(session.roles[o]!)}</span>`;
+    return o === current
+      ? `<div class="dis-snav is-active" aria-current="true">${inner}</div>`
+      : `<button type="submit" class="dis-snav" name="organization" value="${escape(o)}">${inner}</button>`;
+  }).join('');
+  return `<details class="dis-menu-pop dq-org" name="${TOP_MENUS}"><summary class="dis-ws" title="Switch organization">${tile(current)}<span class="dis-sr">Organization: </span><span class="dq-org__name">${escape(current)}</span>${svg(ICONS.chevron, 16)}</summary>
+<div class="dis-pop"><form method="post" action="/organization" class="dis-pop__card">${csrfField(session.csrf)}${items}</form></div></details>`;
 }
 
 export interface PageContext {
@@ -92,11 +113,6 @@ export function page(ctx: PageContext, body: string): string {
   const links = NAV.map(([section, label]) =>
     `<a class="dis-snav${section === ctx.section ? ' is-active" aria-current="page' : ''}" href="/o/${org}">${svg(ICONS[section])}<span class="dis-snav__label">${label}</span></a>`).join('');
   const wsInner = `<span class="dis-mark-tile dis-mark-tile--sm" aria-hidden="true">${escape(initials(ctx.org))}</span><span class="dis-ws__text"><span class="dis-ws__name">${org}</span><span class="dis-ws__org">Organization</span></span>`;
-  const others = Object.keys(ctx.session.roles).filter((o) => o !== ctx.org).sort();
-  const ws = others.length
-    ? `<details class="dis-menu-pop"><summary class="dis-ws">${wsInner}${svg(ICONS.chevron, 16)}</summary><div class="dis-pop"><div class="dis-pop__card">${
-      others.map((o) => `<a class="dis-snav" href="/o/${escape(o)}"><span class="dis-mark-tile dis-mark-tile--sm" aria-hidden="true">${escape(initials(o))}</span><span class="dis-snav__label">${escape(o)}</span></a>`).join('')}</div></div></details>`
-    : `<div class="dis-ws">${wsInner}</div>`;
   // On a phone the menu folds under a Menu button: a checkbox and its label, no script (dis-menu in components.css).
   const trail = ctx.trail ?? [];
   return `${head([...[...trail].reverse(), here, ctx.org, APP_NAME].join(' · '))}<body class="dis-app"><div class="dis-shell">
@@ -104,7 +120,7 @@ export function page(ctx: PageContext, body: string): string {
 <input type="checkbox" id="dq-menu" class="dis-menu-toggle">
 <div class="dis-sidebar__app">${appTile(APP_ID, APP_NAME)}<span class="dis-sidebar__app-text"><span class="dis-sidebar__app-name">${APP_NAME}</span><span class="dis-sidebar__app-code">DI Suite</span></span><label for="dq-menu" class="dis-iconbtn dis-menu-button" title="Menu">${svg(ICONS.menu)}<span class="dis-sr">Menu</span></label></div>
 <div class="dis-menu">
-${ws}
+<div class="dis-ws">${wsInner}</div>
 <nav class="dis-sidebar__group" aria-label="Quality">${links}</nav>
 <div class="dis-sidebar__spacer"></div>
 <div class="dis-sidebar__user"><span class="dis-avatar dis-avatar--me" aria-hidden="true">${escape(initials(ctx.session.name))}</span><span class="dis-sidebar__user-text"><span class="dis-sidebar__user-name">${escape(ctx.session.name)}</span><span class="dis-sidebar__user-role">${roleLabel(ctx.session.roles[ctx.org] ?? [])}</span></span>
@@ -115,7 +131,7 @@ ${ws}
 <header class="dis-topbar"><nav class="dis-crumbs" aria-label="Breadcrumb">${APP_NAME}<span class="dis-crumbs__sep">/</span>${org}<span class="dis-crumbs__sep">/</span>${trail.length
     ? `<a href="/o/${org}">${here}</a>${trail.map((t, i) => `<span class="dis-crumbs__sep">/</span>${i === trail.length - 1 ? `<span class="dis-crumbs__here" aria-current="page">${escape(t)}</span>` : escape(t)}`).join('')}`
     : `<span class="dis-crumbs__here" aria-current="page">${here}</span>`}</nav>
-<div class="dis-topbar__right">${appSwitcher(ctx.apps)}</div></header>
+<div class="dis-topbar__right">${orgSwitcher(ctx.session, ctx.org)}${appSwitcher(ctx.apps)}</div></header>
 <div class="dis-content dq-content">${body}</div></div></main></div></body></html>`;
 }
 
@@ -545,6 +561,18 @@ export function signInPage(): string {
   return solo(`Sign in · ${APP_NAME}`, `${brand}<h1>Sign in to DI Quality</h1>
 <p class="dis-muted">Test results and reports of your organization's projects. Sign in with your suite account.</p>
 <p><a class="dis-btn dis-btn--primary" href="/login">Sign in with the suite</a></p>`);
+}
+
+/**
+ * The answer at an address of another of the person's organizations: the switch, nothing of what is there. `next` is
+ * the page asked for, opened after the switch; null for a form, which is not sent again.
+ */
+export function switchPage(v: { csrf: string; current: string; org: string; next: string | null }): string {
+  const org = escape(v.org);
+  return solo(`Switch organization · ${APP_NAME}`, `${brand}<h1>This page belongs to ${org}</h1>
+<p>You are working in <strong>${escape(v.current)}</strong>.${v.next === null ? ' Nothing was changed.' : ''}</p>
+<form method="post" action="/organization">${csrfField(v.csrf)}<input type="hidden" name="organization" value="${org}">${v.next === null ? '' : `<input type="hidden" name="next" value="${escape(v.next)}">`}
+<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--primary">Switch to ${org}</button><a class="dis-btn" href="/o/${escape(v.current)}">Stay in ${escape(v.current)}</a></div></form>`);
 }
 
 /** A refusal page; `trustedHtml` only for fixed messages written here (never for values from outside). */

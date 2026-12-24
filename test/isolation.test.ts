@@ -32,6 +32,7 @@ const ROUTES: Record<string, 'data' | 'no organization data'> = {
   'GET /login': 'no organization data',
   'GET /callback': 'no organization data',
   'POST /logout': 'no organization data',
+  'POST /organization': 'data',
   'GET /assets/:name': 'no organization data',
   'GET /api/me': 'no organization data', // the caller's own token, read back
   'POST /api/v1/executions': 'data',
@@ -178,6 +179,8 @@ interface Attempt {
   route: string;
   what: string;
   status: number;
+  /** The address it asks for: a refusal may repeat it, and nothing else of the other organization. */
+  path?: string;
   ask: () => Promise<{ statusCode: number; body: string; headers: Record<string, unknown> }>;
 }
 
@@ -188,10 +191,10 @@ function attempts(s: Service, me: Side, other: Side, person: Awaited<ReturnType<
   const { cli, token, otherTokenId } = credentials;
   const named = { 'x-quality-organization': other.org };
   const get = (route: string, what: string, path: string, status = 404): Attempt[] => [
-    { route: `GET ${route}`, what, status, ask: () => person.get(path) },
-    { route: `GET ${route}`, what: `${what} (HEAD)`, status, ask: () => person.get(path, 'HEAD') },
+    { route: `GET ${route}`, what, status, path, ask: () => person.get(path) },
+    { route: `GET ${route}`, what: `${what} (HEAD)`, status, path, ask: () => person.get(path, 'HEAD') },
   ];
-  const form = (route: string, what: string, path: string, fields: Record<string, string> = {}): Attempt => ({ route: `POST ${route}`, what, status: 404, ask: () => person.form(path, fields) });
+  const form = (route: string, what: string, path: string, fields: Record<string, string> = {}): Attempt => ({ route: `POST ${route}`, what, status: 404, path, ask: () => person.form(path, fields) });
   const model = (what: string, bearer: string, status: number, query = '', headers: Record<string, string> = {}): Attempt => ({
     route: 'GET /api/v1/model', what, status, ask: () => s.app.inject({ url: `/api/v1/model${query}`, headers: { authorization: `Bearer ${bearer}`, ...headers } }),
   });
@@ -212,6 +215,7 @@ function attempts(s: Service, me: Side, other: Side, person: Awaited<ReturnType<
     ]),
     ...get(`${p}/s/:key`, 'read a story', `${o}/p/shop/s/${other.story}`),
     ...get(`${p}/s/:key`, "read the other's story under one's own project", `${mine}/s/${other.story}`),
+    form('/organization', 'switch to the other organization', '/organization', { organization: other.org, next: `${o}/p/shop` }),
     form('/o/:org/projects', 'create a project', `${o}/projects`, { name: 'Planted', slug: 'planted' }),
     form(`${p}/definition`, 'change the DI Definition workspace', `${o}/p/shop/definition`, { workspace: 'planted' }),
     form(`${p}/tokens`, 'create an upload token', `${o}/p/shop/tokens`, { label: 'Planted', days: '30' }),
@@ -276,6 +280,31 @@ test('no person or token of one organization reaches anything of another, on any
       }
     }
 
+    await t.test('a person with a role in both works in one at a time: nothing of the other until the switch, then nothing of the first', async () => {
+      const roles = { acme: ['admin'], globex: ['admin'] };
+      const person = await s.signIn(roles, 'Person of both');
+      for (const [me, other] of [[ACME, GLOBEX], [GLOBEX, ACME]] as const) {
+        const { token } = filled[me.org as 'acme' | 'globex'];
+        const { tokenId: otherTokenId } = filled[other.org as 'acme' | 'globex'];
+        const before = await everythingOf(s.pool, other.org);
+        s.asked.length = 0;
+        s.log.length = 0;
+        const list = attempts(s, me, other, person, { cli: '', token, otherTokenId }).filter((a) => a.path && a.path !== '/organization');
+        for (const a of list) {
+          const res = await a.ask();
+          const what = `${me.org}, ${a.route}: ${a.what}`;
+          assert.equal(res.statusCode, a.path!.startsWith(`/o/${other.org}`) ? 409 : 404, what);
+          const repeated = a.path!.replaceAll('&', '&amp;');
+          assert.ok(!res.body.replaceAll(repeated, '').includes(other.mark), `${what}: the answer holds the other organization's data`);
+        }
+        assert.ok(!s.log.join('').includes(other.org), 'the log does not name it');
+        assert.equal((await person.get(`/o/${me.org}/p/shop/e/ex-same`)).statusCode, 200);
+        assert.deepEqual([...new Set(s.asked)], [me.org]);
+        assert.deepEqual(await everythingOf(s.pool, other.org), before, 'nothing of the other organization changed');
+        assert.equal((await person.form('/organization', { organization: other.org })).headers.location, `/o/${other.org}`);
+      }
+    });
+
     await t.test('an upload token sends runs and asks for the model; it opens no page', async () => {
       for (const path of ['/o/acme', '/o/acme/p/shop', '/o/globex/p/shop/e/ex-same/report.html']) {
         const res = await s.app.inject({ url: path, headers: { authorization: `Bearer ${filled.acme.token}` } });
@@ -304,7 +333,7 @@ test('with one organization everything works without naming it', { skip }, async
     const home = await admin.get('/o/acme');
     assert.equal(home.statusCode, 200);
     assert.match(home.body, /<div class="dis-ws">/, 'the organization is shown, with nothing to choose');
-    assert.doesNotMatch(home.body, /<summary class="dis-ws"/);
+    assert.doesNotMatch(home.body, /action="\/organization"/);
     for (const path of ['/p/shop', '/p/shop/e/ex-same', '/p/shop/e/ex-same/report.html', `/p/shop/s/${ACME.story}`]) {
       assert.equal((await admin.get(`/o/acme${path}`)).statusCode, 200, path);
     }

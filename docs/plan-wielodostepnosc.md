@@ -87,6 +87,10 @@ Rekomendacje 1–3 przedstawione właścicielowi 2026-12-24; przyjęcie tego PR-
    - Testy: przełączenie, rola po przełączeniu, dwie karty przeglądarki, wybór cudzej organizacji, sesja bez kolumny,
      jedna organizacja; strony w `browser-test/`.
    - Próba migracji przed prod: niżej.
+   - Zrobione 2026-12-24: `currentOrg()` w `src/web/sessions.ts`, testy `test/organization.test.ts`, test izolacji z osobą,
+     która ma role w obu organizacjach. Strona innej organizacji osoby odpowiada 409, taka sama dla istniejącego
+     i nieistniejącego projektu; po przełączeniu otwiera się adres z linku. Formularz z karty zostawionej w poprzedniej
+     organizacji niczego nie zmienia i nie jest wysyłany ponownie.
 5. **`qa login --organization <alias>`** (`dbqm45/qa-platform`). `qa` prosi o `openid organization:<alias>`, zapisuje
    zakres w sesji i pokazuje organizację. Bez opcji prosi o `organization:*`, jak dziś. Gdy `QA_QUALITY_ORG` różni się od
    organizacji zalogowania, `qa` nie wysyła i mówi dlaczego. Wymaga potwierdzenia z DI Identity (niżej).
@@ -105,6 +109,11 @@ Kroki 2 i 3 nie zależą od innych. Krok 4 korzysta z testu z kroku 2.
   dodatkowa, pusta kolumna jej nie przeszkadza; próba to sprawdza. Kolumny nie trzeba usuwać. W ostateczności:
   `ALTER TABLE sessions DROP COLUMN organization` i usunięcie wiersza `004_session_organization.sql` z
   `schema_migrations`. Dane projektów nie są ruszane.
+- **Wynik próby 2026-12-24** (Postgres 16, bez dostępu do prod: strukturę założyła wydana wersja 0.1.6): 40 projektów,
+  4000 przebiegów z raportami, 502 sesje. Po 004 liczba wierszy i sumy wszystkich tabel bez zmian, sesje sprzed migracji
+  działają dalej. Wersje 0.1.7 i 0.1.6 startują na bazie po 004, czytają sesje i zapisują nowe. Powrót do nowej wersji
+  i ścieżka ostateczna też działają.
+- Po wycofaniu osoba z kilkoma organizacjami znowu widzi wszystkie naraz, jak dziś.
 
 ## Potrzeby od innych aplikacji
 

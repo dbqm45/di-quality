@@ -5,7 +5,7 @@ import { runMigrations } from '../src/db/migrate.ts';
 import { parseUpload } from '../src/quality/model.ts';
 import { runRetention, runRetentionLocked, RETENTION_LOCK } from '../src/quality/retention.ts';
 import { ConflictError, memoryQualityStore, postgresQualityStore, type QualityStore } from '../src/quality/store.ts';
-import { postgresSessionStore } from '../src/web/sessions.ts';
+import { currentOrg, postgresSessionStore } from '../src/web/sessions.ts';
 import { upload } from './quality-fixtures.ts';
 
 // Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it); skipped otherwise. The store's rules are run
@@ -24,14 +24,25 @@ test('migrations apply once and sessions are kept until they expire or end', { s
   const pool = await freshPool();
   try {
     const [first, second] = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql']);
+    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql']);
     const store = postgresSessionStore(pool);
     const now = new Date();
-    const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'] }, csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
+    const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'], globex: ['editor'] }, organization: 'acme', csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
     await store.save('old', { ...session, expiresAt: new Date(now.getTime() - 1000) });
     await store.save('h-1', session);
     assert.deepEqual(await store.get('h-1', now), session);
     assert.equal(await store.get('h-1', new Date(now.getTime() + 120_000)), null, 'expired');
+    await store.save('h-2', session);
+    await store.choose('h-1', 'globex');
+    assert.deepEqual(await store.get('h-1', now), { ...session, organization: 'globex' });
+    assert.equal((await store.get('h-2', now))!.organization, 'acme', "another browser's session stays");
+    // As versions up to 0.1.7 write it, also after a rollback: no organization chosen yet.
+    await pool.query("INSERT INTO sessions (id_hash, sub, name, roles, csrf, expires_at) VALUES ('h-2b', 's-1', 'Ola Nowak', $1, 'c', $2)", [JSON.stringify(session.roles), session.expiresAt]);
+    const earlier = (await store.get('h-2b', now))!;
+    assert.equal(earlier.organization, null);
+    assert.equal(currentOrg(earlier), 'acme');
+    await store.end('h-2');
+    await store.end('h-2b');
     const { rows } = await pool.query('SELECT id_hash FROM sessions ORDER BY id_hash');
     assert.deepEqual(rows, [{ id_hash: 'h-1' }], 'an expired session goes when a new one starts');
     await store.end('h-1');
