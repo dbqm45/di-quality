@@ -69,6 +69,9 @@ Rekomendacje 1–3 przedstawione właścicielowi 2026-12-24; przyjęcie tego PR-
      `report.html`, `results.json` i `junit.xml`.
    - Lista wszystkich tras aplikacji jest porównana z listą w teście; trasa bez wpisu go oblewa.
    - Ten sam przebieg z jedną organizacją działa jak dziś.
+   - Zrobione 2026-12-24: `test/isolation.test.ts`, próby w obie strony, także przez osobę, która należy do drugiej
+     organizacji bez roli DI Quality. Luk nie znalazł, więc kod usługi się nie zmienił. Celowo zepsute filtry
+     organizacji i projektu (9) oraz nieopisana trasa oblewają test. W CI nie da się go pominąć brakiem bazy.
 3. **Logi bez danych z adresu.** Żądanie w logu ma metodę i wzorzec trasy (`/o/:org/p/:slug`), bez adresu i parametrów.
    Test czyta log po próbie wejścia na cudzy projekt i po `/callback`.
 4. **Bieżąca organizacja w sesji i przełącznik.**
