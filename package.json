@@ -1,6 +1,6 @@
 {
   "name": "di-quality",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "DI Quality: test results and reports of a Delivery Intelligence Suite organization's projects, behind the suite's sign-in",
   "type": "module",

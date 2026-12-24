@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.7] - 2026-12-24
+
+### Fixed
+
+- keep request addresses and database values out of the log (#10)
+
 ## [0.1.6] - 2026-12-18
 
 ### Added
