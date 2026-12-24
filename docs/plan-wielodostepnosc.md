@@ -74,6 +74,10 @@ Rekomendacje 1–3 przedstawione właścicielowi 2026-12-24; przyjęcie tego PR-
      organizacji i projektu (9) oraz nieopisana trasa oblewają test. W CI nie da się go pominąć brakiem bazy.
 3. **Logi bez danych z adresu.** Żądanie w logu ma metodę i wzorzec trasy (`/o/:org/p/:slug`), bez adresu i parametrów.
    Test czyta log po próbie wejścia na cudzy projekt i po `/callback`.
+   - Zrobione 2026-12-24: `src/logging.ts`, testy `test/logging.test.ts`; test izolacji sprawdza też log po każdej próbie.
+     Nieznany adres jest w logu bez adresu (`route: null`), a odpowiedź 404 się nie zmieniła. Błąd ma w logu typ, kod,
+     miejsce w kodzie, a z Postgresa tabelę i ograniczenie; komunikat tylko z błędów tej usługi, bo Postgres, sieć
+     i `JSON.parse` cytują wartość. „run received” nadal nazywa organizację i projekt nadawcy.
 4. **Bieżąca organizacja w sesji i przełącznik.**
    - `migrations/004_session_organization.sql`: `ALTER TABLE sessions ADD COLUMN organization text` (może być pusta).
      Pusta wartość w sesji sprzed wdrożenia znaczy pierwszą alfabetycznie, więc nikogo nie wylogowuje.
