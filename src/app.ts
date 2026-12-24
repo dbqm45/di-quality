@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { TokenError, bearer, rolesIn, type Identity, type Verifier } from './auth/oidc.ts';
+import { errorForLog, requestForLog } from './logging.ts';
 import { executionRoutes, type ApiInput } from './quality/api.ts';
 import { modelRoutes, type ModelApiInput } from './quality/model-api.ts';
 import { webRoutes, type WebInput } from './web/routes.ts';
@@ -21,8 +22,8 @@ export interface AppInput {
   api?: ApiInput;
   /** GET /api/v1/model: the organization's model for `qa --assist`, with the same credentials as the runs; left out, none. */
   model?: Omit<ModelApiInput, 'verifier'>;
-  /** Fastify's logger; off in tests. */
-  logger?: boolean;
+  /** Fastify's logger, to standard output or to a stream (tests); off when left out. What it may write: src/logging.ts. */
+  logger?: boolean | { write(line: string): void };
 }
 
 const BODY_LIMIT = 1024 * 1024;
@@ -37,13 +38,20 @@ const BODY_LIMIT = 1024 * 1024;
 export function buildApp(input: AppInput): FastifyInstance {
   const app = Fastify({
     bodyLimit: BODY_LIMIT,
-    logger: input.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
+    logger: input.logger
+      ? { serializers: { req: requestForLog, err: errorForLog }, ...(input.logger === true ? {} : { stream: input.logger }) }
+      : false,
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, request, reply) => {
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
     if (status === 500) request.log.error({ err }, 'request failed');
     void reply.code(status).send({ error: status === 500 ? 'internal error' : err.message });
+  });
+
+  // The answer Fastify gives by itself; its own handler would also write the address to the log.
+  app.setNotFoundHandler((request, reply) => {
+    void reply.code(404).send({ message: `Route ${request.method}:${request.raw.url} not found`, error: 'Not Found', statusCode: 404 });
   });
 
   app.get('/health', async (_request, reply) => {

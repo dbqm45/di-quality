@@ -77,6 +77,7 @@ async function service() {
   const store = postgresQualityStore(pool);
   const sessions = postgresSessionStore(pool);
   const asked: string[] = [];
+  const log: string[] = [];
   let accessToken = '';
   const fetchImpl = (async (address: string | URL) =>
     String(address).endsWith('/token')
@@ -92,6 +93,7 @@ async function service() {
   subscribe('fastify.initialization', onApp);
   const app = buildApp({
     version: 't',
+    logger: { write: (line) => void log.push(line) },
     verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, authorizedParties: ['di-quality-cli'], fetchJwks: async () => JWKS }),
     checkDatabase: async () => {},
     web: {
@@ -135,7 +137,7 @@ async function service() {
       form: (path: string, fields: Record<string, string> = {}) => post(app, cookie, path, { csrf, ...fields }),
     };
   };
-  return { app, pool, store, asked, routes, signIn };
+  return { app, pool, store, asked, log, routes, signIn };
 }
 type Service = Awaited<ReturnType<typeof service>>;
 
@@ -247,11 +249,16 @@ test('no person or token of one organization reaches anything of another, on any
           const list = attempts(s, me, other, person, { cli: cliToken(roles, `Person ${me.mark}`), token, otherTokenId });
           assert.deepEqual([...new Set(list.map((a) => a.route))].sort(), Object.keys(ROUTES).filter((r) => ROUTES[r] === 'data').sort(), 'every route with data is tried');
           s.asked.length = 0;
+          s.log.length = 0;
           for (const a of list) {
             const res = await a.ask();
             const what = `${a.route}: ${a.what}`;
             assert.equal(res.statusCode, a.status, what);
             assert.ok(!`${res.body}${JSON.stringify(res.headers)}`.includes(other.mark), `${what}: the answer holds the other organization's data`);
+          }
+          assert.ok(s.log.length >= list.length, 'the attempts are in the log');
+          for (const trace of [other.org, other.mark, other.run, other.story, other.project]) {
+            assert.ok(!s.log.join('').includes(trace), `the log names ${trace} of the other organization`);
           }
           // The same ids under one's own organization give one's own data, never the other's.
           for (const path of ['', '/p/shop', '/p/shop/e/ex-same', '/p/shop/e/ex-same/report.html', '/p/shop/e/ex-same/results.json', '/p/shop/e/ex-same/junit.xml', `/p/shop/s/${me.story}`]) {
