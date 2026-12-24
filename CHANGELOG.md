@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.9] - 2026-12-24
+
+### Fixed
+
+- **model:** ask each organization's gateway token with its own scope (#12)
+
 ## [0.1.8] - 2026-12-24
 
 ### Added
