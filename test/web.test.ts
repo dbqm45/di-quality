@@ -69,7 +69,7 @@ test('a person signs in and lands on the projects of their first organization wi
   assert.match(page.body, /data-state="empty"/);
   assert.match(page.body, /Ola Nowak/);
   assert.match(page.body, /dis-sidebar__user-role">Editor</);
-  assert.match(page.body, /href="\/o\/globex"/, 'the other organization is in the menu');
+  assert.match(page.body, /name="organization" value="globex"/, 'the other organization is in the switcher');
   assert.doesNotMatch(page.body, /initech/);
   assert.doesNotMatch(page.body, /<script|style=/);
   // The app switcher: DI Quality current, the others by their access and page.
@@ -79,7 +79,6 @@ test('a person signs in and lands on the projects of their first organization wi
   assert.match(page.body, /data-app="di-definition">.*no access/);
   assert.deepEqual(s.askedApps, [`acme ${session!.sub}`]);
 
-  assert.equal((await s.app.inject({ url: '/o/globex', headers: { cookie: `${SESSION_COOKIE}=${cookie}` } })).statusCode, 200);
   for (const org of ['initech', 'umbrella', 'constructor', '__proto__']) {
     const other: { statusCode: number } = await s.app.inject({ url: `/o/${org}`, headers: { cookie: `${SESSION_COOKIE}=${cookie}` } });
     assert.equal(other.statusCode, 404, org);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
@@ -36,6 +37,8 @@ const VIEWPORTS = { desktop: { width: 1360, height: 900 }, phone: { width: 390, 
 let browser: Browser;
 let base = '';
 let session = '';
+/** Sessions of the same person working in their other organizations. */
+const sessionIn: Record<string, string> = {};
 const stop: (() => Promise<unknown>)[] = [];
 
 before(async () => {
@@ -51,6 +54,11 @@ before(async () => {
     { app: 'di-channels', name: 'DI Channels', url: null, access: true },
   ] }, definition });
   session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
+  for (const org of ['globex', 'umbrella']) {
+    const { cookie } = await signIn(t);
+    await t.sessions.choose(createHash('sha256').update(cookie!).digest('hex'), org);
+    sessionIn[org] = `${SESSION_COOKIE}=${cookie}`;
+  }
   // acme (editor) has a project with tokens and a run; globex (viewer) and umbrella (editor) have none.
   const now = new Date();
   const shop = await t.store.createProject({ organization: 'acme', slug: 'shop-web', name: 'Shop web', createdBy: 'Ola Nowak' }, now);
@@ -108,11 +116,11 @@ async function axe(page: Page): Promise<Violation[]> {
   });
 }
 
-const PAGES: { name: string; path: string; signedIn: boolean; status?: number; open?: string }[] = [
+const PAGES: { name: string; path: string; signedIn: boolean; org?: string; status?: number; open?: string }[] = [
   { name: 'sign-in', path: '/', signedIn: false },
   { name: 'projects', path: '/o/acme', signedIn: true },
-  { name: 'projects-empty', path: '/o/globex', signedIn: true },
-  { name: 'projects-empty-editor', path: '/o/umbrella', signedIn: true },
+  { name: 'projects-empty', path: '/o/globex', signedIn: true, org: 'globex' },
+  { name: 'projects-empty-editor', path: '/o/umbrella', signedIn: true, org: 'umbrella' },
   { name: 'project-new', path: '/o/acme/p/shop-api', signedIn: true },
   { name: 'project-new-token', path: '/o/acme/p/shop-mobile', signedIn: true },
   { name: 'project', path: '/o/acme/p/shop-web', signedIn: true },
@@ -123,14 +131,16 @@ const PAGES: { name: string; path: string; signedIn: boolean; status?: number; o
   { name: 'story-not-in-definition', path: '/o/acme/p/shop-web/s/PAY-125', signedIn: true },
   { name: 'story-definition-down', path: '/o/acme/p/shop-web/s/PAY-126', signedIn: true },
   { name: 'run-missing', path: '/o/acme/p/shop-web/e/ex-nope', signedIn: true, status: 404 },
-  { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar details.dis-menu-pop > summary' },
+  { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar summary[aria-label="DI Suite applications"]' },
+  { name: 'organization-switcher', path: '/o/acme/p/shop-web', signedIn: true, open: '.dis-topbar .dq-org > summary' },
+  { name: 'other-organization', path: '/o/globex/p/shop-web', signedIn: true, status: 409 },
   { name: 'refused', path: '/o/initech', signedIn: true, status: 404 },
 ];
 
 for (const p of PAGES) {
   for (const [size, viewport] of Object.entries(VIEWPORTS)) {
     test(`${p.name} (${size}): WCAG 2.2 AA, no horizontal scrolling, no console error`, async () => {
-      const { page, errors, status } = await open(p.path, p.signedIn ? session : null, viewport);
+      const { page, errors, status } = await open(p.path, p.signedIn ? (p.org ? sessionIn[p.org]! : session) : null, viewport);
       try {
         assert.equal(status, p.status ?? 200);
         if (p.open) await page.locator(p.open).click();
@@ -162,6 +172,40 @@ test('a new upload token, shown once after the form: WCAG 2.2 AA at both widths,
       assert.ok(width.scroll <= width.client, `the page scrolls sideways: ${width.scroll}px in ${width.client}px`);
       assert.deepEqual((await axe(page)).map((v) => `${v.id}: ${v.help}`), []);
       assert.deepEqual(errors, []);
+    } finally {
+      await page.context().close();
+    }
+  }
+});
+
+test('the organization is switched from the top bar, with the keyboard; one menu is open at a time', async () => {
+  for (const viewport of Object.values(VIEWPORTS)) {
+    // A real cookie: one given as a header, as open() does, is not sent again after a redirect.
+    const context = await browser.newContext({ viewport });
+    await context.addCookies([{ name: SESSION_COOKIE, value: sessionIn.umbrella!.split('=')[1]!, url: base }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(`${base}/o/umbrella`);
+    try {
+      const summary = page.locator('.dis-topbar .dq-org > summary');
+      const choice = page.getByRole('button', { name: /acme/ });
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await choice.isVisible(), true);
+      await page.locator('.dis-topbar summary[aria-label="DI Suite applications"]').click();
+      assert.equal(await choice.isVisible(), false, 'the other menu closes this one');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(`${base}/o/acme`);
+      // An address of the organization left behind leads back through its page.
+      await page.goto(`${base}/o/umbrella`);
+      await page.getByRole('button', { name: 'Switch to umbrella' }).click();
+      await page.waitForURL(`${base}/o/umbrella`);
+      assert.equal(await page.locator('.dis-ws__name').textContent(), 'umbrella');
+      assert.deepEqual(errors.filter((e) => !e.includes('status of 409')), []);
     } finally {
       await page.context().close();
     }

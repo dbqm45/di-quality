@@ -44,6 +44,7 @@ test('the empty list is a Get started guide: an editor creates the project in it
   const first = editor.slice(editor.indexOf('data-step="next"'), editor.indexOf('data-step="todo"'));
   assert.match(first, /action="\/o\/acme\/projects"/, 'the form is in step 1');
   assert.doesNotMatch(editor, /New project<\/h2>/, 'no second form beside the guide');
+  await s.form('/organization', { organization: 'globex' });
   const viewer = (await s.page('/o/globex')).body;
   assert.match(viewer, /Get started/);
   assert.doesNotMatch(viewer, /<form method="post" action="\/o\/globex\/projects"/);
@@ -94,10 +95,12 @@ test('a refused project keeps what was typed and says why: a bad id, a taken one
 test('a viewer reads but changes nothing; a form from elsewhere or without its token is refused', async () => {
   const s = await as({ acme: ['viewer', 'editor'], globex: ['viewer'] });
   await s.form('/o/acme/projects', { name: 'Shop', slug: 'shop' });
+  await s.form('/organization', { organization: 'globex' });
   const viewer = await s.page('/o/globex');
   assert.doesNotMatch(viewer.body, /New project/);
   assert.match(viewer.body, /An editor or admin of globex creates the project/);
   assert.equal((await s.form('/o/globex/projects', { name: 'X', slug: 'x' })).statusCode, 403);
+  await s.form('/organization', { organization: 'acme' });
   assert.equal((await s.form('/o/acme/projects', { name: 'X', slug: 'x' }, 'https://evil.example')).statusCode, 403);
   assert.equal((await post(s.app, s.cookie, '/o/acme/projects', { csrf: 'wrong', name: 'X', slug: 'x' })).statusCode, 403);
   assert.equal((await s.store.projects('acme')).length, 1);
@@ -399,6 +402,7 @@ test("each organization asks DI Definition for its own stories; another organiza
   const s = await as({ acme: ['editor'], globex: ['editor'] }, d);
   const t = await withToken(s);
   await send(s.app, t, upload({ id: 'ex-1' }));
+  await s.form('/organization', { organization: 'globex' });
   await s.form('/o/globex/projects', { name: 'Shop', slug: 'shop' });
   const globex = await s.page('/o/globex/p/shop/s/PAY-124');
   assert.equal(globex.statusCode, 404, "globex's project has no run naming it, and DI Definition does not know it there");

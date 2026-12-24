@@ -6,8 +6,8 @@ import { ConflictError, type QualityStore, type RunFileName } from '../quality/s
 import { DEFAULT_TOKEN_DAYS, IDENTIFIER, KEY, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_DAYS, newUploadToken, projectProblem, runDetails } from '../quality/model.ts';
 import { DEFINITION_WORKSPACE, type DefinitionSource } from '../quality/definition.ts';
 import { storyCoverage } from '../quality/coverage.ts';
-import { ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, type RunsList } from './pages.ts';
-import type { Session, SessionStore } from './sessions.ts';
+import { ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, switchPage, type RunsList } from './pages.ts';
+import { currentOrg, type Session, type SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
 /**
@@ -120,8 +120,6 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     return session ? { idHash, session } : null;
   };
 
-  const firstOrg = (session: Session) => Object.keys(session.roles).sort()[0];
-
   /** Every form: sent from this origin, with the session's form token. The reason it is refused, or null. */
   const formProblem = (request: FastifyRequest, session: Session): string | null => {
     const from = request.headers.origin ?? request.headers.referer ?? '';
@@ -136,12 +134,17 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     return same(csrf, session.csrf) ? null : 'The form expired. Open the page again.';
   };
 
+  const field = (request: FastifyRequest, name: string) => {
+    const v = (request.body as Record<string, unknown> | undefined)?.[name];
+    return typeof v === 'string' ? v : '';
+  };
+
   // --- sign-in ---
 
   app.get('/', async (request, reply) => {
     const found = await sessionOf(request);
     if (!found) return html(reply, 200, signInPage());
-    const org = firstOrg(found.session);
+    const org = currentOrg(found.session);
     return org ? reply.redirect(`/o/${org}`) : html(reply, 403, refusal('You hold no role in DI Quality in any organization.'));
   });
 
@@ -204,7 +207,7 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
       return html(reply, 403, refusal('You hold no role in DI Quality in any organization. Ask an administrator of your organization for one (viewer, editor or admin).'));
     }
     const id = random();
-    await input.sessions.save(sha256(id), { sub: identity.sub, name: identity.name, roles, csrf: random(), expiresAt: new Date(now() + SESSION_TTL_MS) });
+    await input.sessions.save(sha256(id), { sub: identity.sub, name: identity.name, roles, organization: null, csrf: random(), expiresAt: new Date(now() + SESSION_TTL_MS) });
     reply.header('set-cookie', `${SESSION_COOKIE}=${id}; Path=/; Max-Age=${SESSION_TTL_MS / 1000}; HttpOnly; SameSite=Lax${secure}`);
     return reply.redirect('/');
   });
@@ -217,6 +220,29 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     await input.sessions.end(found.idHash);
     reply.header('set-cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
     return reply.redirect('/', 303);
+  });
+
+  /** An address of the organization's pages from a form, normalised; anything else becomes the organization's start. */
+  const addressIn = (org: string, address: string): string => {
+    try {
+      const u = new URL(address, origin);
+      if (u.origin === origin && `${u.pathname}/`.startsWith(`/o/${org}/`)) return u.pathname + u.search;
+    } catch {
+      // not an address: the organization's start
+    }
+    return `/o/${org}`;
+  };
+
+  // The organization to work in from now on. The form only picks among the session's own, which the signed token gave.
+  app.post('/organization', async (request, reply) => {
+    const found = await sessionOf(request);
+    if (!found) return reply.redirect('/', 303);
+    const problem = formProblem(request, found.session);
+    if (problem) return html(reply, 403, refusal(problem));
+    const org = field(request, 'organization');
+    if (!Object.hasOwn(found.session.roles, org)) return html(reply, 404, refusal('No such organization.'));
+    await input.sessions.choose(found.idHash, org);
+    return reply.redirect(addressIn(org, field(request, 'next')), 303);
   });
 
   // --- pages ---
@@ -233,7 +259,11 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
       .send(asset.body);
   });
 
-  /** The session and the organization of a page; null after answering (no session: to the start; no role there: 404). */
+  /**
+   * The session and the organization of a page, always the one the person works in now; null after answering. No
+   * session: to the start; an organization where they hold no role: 404; another of theirs: the offer to switch, before
+   * anything is read, so it says nothing of what is at the address.
+   */
   const inOrg = async (request: FastifyRequest, reply: FastifyReply): Promise<{ session: Session; org: string; roles: string[] } | null> => {
     const found = await sessionOf(request);
     if (!found) {
@@ -244,6 +274,12 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     // Another organization, or one where the person holds no role, is not there for them.
     if (!Object.hasOwn(found.session.roles, org)) {
       await html(reply, 404, refusal('No such organization.'));
+      return null;
+    }
+    const current = currentOrg(found.session)!;
+    if (org !== current) {
+      const next = request.method === 'POST' ? null : request.raw.url!;
+      await html(reply, 409, switchPage({ csrf: found.session.csrf, current, org, next }));
       return null;
     }
     return { session: found.session, org, roles: found.session.roles[org]! };
@@ -268,11 +304,6 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
   const shell = async (ctx: { session: Session; org: string }, body: string, trail?: string[]) => {
     const apps = input.suiteApps ? await input.suiteApps.forPerson(ctx.org, ctx.session.sub) : null;
     return page({ session: ctx.session, org: ctx.org, section: 'projects', apps, trail }, body);
-  };
-
-  const field = (request: FastifyRequest, name: string) => {
-    const v = (request.body as Record<string, unknown> | undefined)?.[name];
-    return typeof v === 'string' ? v : '';
   };
 
   app.get('/o/:org', async (request, reply) => {
