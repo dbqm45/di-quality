@@ -108,10 +108,13 @@ export function modelRoutes(app: FastifyInstance, input: ModelApiInput): void {
     if (connection.auth !== 'suite_token') return reply.header('cache-control', 'no-store').send({ connection });
     let token;
     try {
-      token = await input.source.gatewayToken();
+      token = await input.source.gatewayToken(organization);
     } catch (err) {
       if (!(err instanceof SuiteServiceError) && !(err instanceof Error && (err.name === 'TimeoutError' || err.name === 'TypeError'))) throw err;
       request.log.warn({ reason: err instanceof SuiteServiceError ? err.message : err.name }, 'model gateway token failed');
+      if (err instanceof SuiteServiceError && err.message.startsWith('the identity service has no scope ')) {
+        return refuse(reply.header('retry-after', '60'), 503, `there is no gateway scope for the organization ${organization} in DI Identity: its administrator runs configure`);
+      }
       return refuse(reply.header('retry-after', '60'), 503, 'DI Quality could not get a token for the gateway from DI Identity');
     }
     if (!token) return refuse(reply, 503, 'the gateway wants a suite token, and DI Quality has no model client (SUITE_MODEL_CLIENT_SECRET)');

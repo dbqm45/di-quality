@@ -11,6 +11,11 @@ export interface SuiteClientConfig {
   issuer: string;
   clientId: string;
   clientSecret: string;
+  /**
+   * A client scope asked with the token (the model client's `model-gateway-<alias>`, DI Identity's step 8a). The
+   * identity service answers `invalid_scope` for one it does not have: a SuiteServiceError saying so, and no token.
+   */
+  scope?: string;
 }
 
 /** A failure whose message is safe to log: it names the step, never a token or a value from an answer. */
@@ -37,6 +42,15 @@ export interface SuiteServiceClient {
 const DISCOVERY_MS = 60 * 60_000;
 const TOKEN_MARGIN_MS = 30_000;
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** The OAuth `error` code of a refusal, never its description. */
+const oauthError = (res: SuiteAnswer): string | undefined => {
+  try {
+    const body = res.json();
+    return isRecord(body) && typeof body.error === 'string' ? body.error : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 export function suiteServiceClient(
   config: SuiteClientConfig,
@@ -87,9 +101,12 @@ export function suiteServiceClient(
     const res = await request(await tokenEndpoint(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: config.clientId, client_secret: config.clientSecret }).toString(),
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: config.clientId, client_secret: config.clientSecret, ...(config.scope && { scope: config.scope }) }).toString(),
     });
-    if (!res.ok) throw new SuiteServiceError(`the token endpoint answered HTTP ${res.status}`);
+    if (!res.ok) {
+      if (config.scope && res.status === 400 && oauthError(res) === 'invalid_scope') throw new SuiteServiceError(`the identity service has no scope ${config.scope}`);
+      throw new SuiteServiceError(`the token endpoint answered HTTP ${res.status}`);
+    }
     const body = res.json();
     if (!isRecord(body) || typeof body.access_token !== 'string' || !body.access_token) throw new SuiteServiceError('the token endpoint sent no access token');
     const seconds = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 60;

@@ -1,4 +1,4 @@
-import { SuiteServiceError, suiteServiceClient, type SuiteClientConfig } from '../suite-service.ts';
+import { SuiteServiceError, suiteServiceClient, type SuiteClientConfig, type SuiteServiceClient } from '../suite-service.ts';
 
 /**
  * The organization's model for `qa scenario draft --assist` (AN14, di-contract 0.40.1 `model-connection`, decision DS5).
@@ -8,8 +8,12 @@ import { SuiteServiceError, suiteServiceClient, type SuiteClientConfig } from '.
  *   holds an address, how to authenticate and the chosen models, never a key. It is checked field by field and kept
  *   5 minutes (a failure 1 minute);
  * - for a gateway that trusts suite tokens (`auth: suite_token`), hands out a token of its model client
- *   `di-quality-model`: no role, audience `di-model-gateway` only, so it is good at the gateway and nowhere in the suite.
- *   A token is handed out with at least GATEWAY_TOKEN_MIN_MS left.
+ *   `di-quality-model`: no role, so it is good at the gateway and nowhere in the suite. It is asked for the
+ *   organization the request is for, with `scope=model-gateway-<alias>`, so its audience is that organization's
+ *   `di-model-gateway:<alias>` (plus the shared `di-model-gateway` until step 8f of DI Identity's
+ *   `docs/plan-model-wielu-firm.md`), and kept apart per organization: one company's gateway cannot use it at
+ *   another's. An organization without that scope gets no token. A token is handed out with at least
+ *   GATEWAY_TOKEN_MIN_MS left.
  * The story never passes through DI Quality: `qa` sends it to the gateway itself. Nothing here logs a token or a value
  * from an answer; an error names the step.
  */
@@ -40,8 +44,11 @@ export interface GatewayToken {
 export interface ModelSource {
   /** Never throws. */
   connection(organization: string): Promise<ConnectionLookup>;
-  /** A token of the model client for the gateway; null without the client's secret. Throws SuiteServiceError. */
-  gatewayToken(): Promise<GatewayToken | null>;
+  /**
+   * A token of the model client for the gateway of `organization` (an alias the caller already checked); null without
+   * the client's secret. Throws SuiteServiceError, also when the organization has no gateway scope.
+   */
+  gatewayToken(organization: string): Promise<GatewayToken | null>;
 }
 
 export const MODEL_PATH = '/api/suite/model-connection';
@@ -86,12 +93,22 @@ export function modelSource(
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => {});
   const service = suiteServiceClient(config, { fetchImpl: options.fetchImpl, now, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
-  const model = config.modelClientSecret
-    ? suiteServiceClient(
-      { issuer: config.issuer, clientId: config.modelClientId, clientSecret: config.modelClientSecret },
-      { fetchImpl: options.fetchImpl, now, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES, tokenMarginMs: GATEWAY_TOKEN_MIN_MS },
-    )
-    : null;
+  const modelSecret = config.modelClientSecret;
+  /** The model client of each organization, each asking for its own organization's gateway scope. */
+  const models = new Map<string, SuiteServiceClient>();
+  const modelOf = (organization: string): SuiteServiceClient | null => {
+    if (!modelSecret) return null;
+    let client = models.get(organization);
+    if (!client) {
+      if (models.size >= MAX_ENTRIES) models.delete(models.keys().next().value!);
+      client = suiteServiceClient(
+        { issuer: config.issuer, clientId: config.modelClientId, clientSecret: modelSecret, scope: `model-gateway-${organization}` },
+        { fetchImpl: options.fetchImpl, now, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES, tokenMarginMs: GATEWAY_TOKEN_MIN_MS },
+      );
+      models.set(organization, client);
+    }
+    return client;
+  };
   const base = `${new URL(config.issuer).origin}${MODEL_PATH}`;
   const cache = new Map<string, { value: ConnectionLookup; until: number }>();
 
@@ -135,7 +152,9 @@ export function modelSource(
       cache.set(organization, { value, until: now() + ttl });
       return value;
     },
-    async gatewayToken() {
+    async gatewayToken(organization) {
+      if (!ORGANIZATION.test(organization)) throw new SuiteServiceError('not an organization alias');
+      const model = modelOf(organization);
       if (!model) return null;
       const t = await model.token();
       return { access_token: t.value, expires_in: Math.max(0, Math.floor((t.expiresAt - now()) / 1000)) };

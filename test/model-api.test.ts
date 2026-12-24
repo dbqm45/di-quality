@@ -25,17 +25,20 @@ const CONNECTION = {
 /** A fake DI Identity: discovery, the token endpoint for both clients, and the model connection of each organization. */
 function setup(over: { connections?: Record<string, unknown>; status?: number; modelSecret?: string | null; clock?: { t: number } } = {}) {
   const clock = over.clock ?? { t: Date.parse('2026-12-18T12:00:00Z') };
-  const calls: { url: string; auth?: string; client?: string }[] = [];
+  const calls: { url: string; auth?: string; client?: string; scope?: string }[] = [];
   let minted = 0;
   const fetchImpl = (async (url: string | URL, init: RequestInit = {}) => {
     const u = String(url);
     const headers = (init.headers ?? {}) as Record<string, string>;
     const body = typeof init.body === 'string' ? new URLSearchParams(init.body) : null;
-    calls.push({ url: u, auth: headers.authorization, client: body?.get('client_id') ?? undefined });
+    calls.push({ url: u, auth: headers.authorization, client: body?.get('client_id') ?? undefined, scope: body?.get('scope') ?? undefined });
     if (u === `${ISSUER}/.well-known/openid-configuration`) return Response.json({ issuer: ISSUER, token_endpoint: `${ISSUER}/protocol/openid-connect/token` });
     if (u === `${ISSUER}/protocol/openid-connect/token`) {
       const client = body?.get('client_id');
       if (client === 'di-quality-model' && body?.get('client_secret') !== 'model-secret') return Response.json({ error: 'unauthorized_client' }, { status: 401 });
+      // Like Keycloak after DI Identity's `configure` (step 8a): only the organizations it knows have a gateway scope.
+      const scope = body?.get('scope');
+      if (scope != null && !['model-gateway-acme', 'model-gateway-globex'].includes(scope)) return Response.json({ error: 'invalid_scope', error_description: 'Invalid scopes: ' + scope }, { status: 400 });
       minted += 1;
       return Response.json({ access_token: `${client}-token-${minted}`, expires_in: 300 });
     }
@@ -103,6 +106,28 @@ test('a gateway that trusts suite tokens: a token of the model client with at le
   s.clock.t += 2000;
   assert.equal((await ask(s, bearer)).json().gateway_token.access_token, 'di-quality-model-token-3', 'then a new one');
   assert.deepEqual(s.calls.filter((c) => c.client === 'di-quality-model').length, 2);
+  assert.deepEqual(s.calls.filter((c) => c.client === 'di-quality-model').map((c) => c.scope), ['model-gateway-acme', 'model-gateway-acme'], "asked for the organization's gateway scope");
+  assert.equal(s.calls.find((c) => c.client === AUDIENCE)?.scope, undefined, "DI Quality's own service token has no gateway scope");
+});
+
+test("step 8e: each organization's gateway gets a token asked for that organization only, kept apart", async () => {
+  const suite = { ...CONNECTION, auth: 'suite_token' };
+  const s = setup({ connections: { acme: suite, globex: { ...suite, organization: 'globex' } } });
+  const acmeUpload = await uploadToken(s, 'acme');
+  const acme = (await ask(s, acmeUpload)).json().gateway_token.access_token;
+  const globex = (await ask(s, await uploadToken(s, 'globex'))).json().gateway_token.access_token;
+  assert.notEqual(acme, globex, 'never the other organization\'s token');
+  assert.deepEqual(s.calls.filter((c) => c.client === 'di-quality-model').map((c) => c.scope), ['model-gateway-acme', 'model-gateway-globex']);
+  assert.equal((await ask(s, acmeUpload)).json().gateway_token.access_token, acme, "acme's own token is kept for acme");
+});
+
+test('step 8e: an organization without a gateway scope (invalid_scope) gets a 503 and no token', async () => {
+  const s = setup({ connections: { initech: { ...CONNECTION, organization: 'initech', auth: 'suite_token' } } });
+  const res = await ask(s, await uploadToken(s, 'initech'));
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.json().gateway_token, undefined);
+  assert.match(res.json().error, /no gateway scope for the organization initech in DI Identity/);
+  assert.doesNotMatch(JSON.stringify(res.json()), /Invalid scopes/, "never the identity service's description");
 });
 
 test('a gateway that trusts suite tokens without the model client secret: 503, never a connection without its token', async () => {
