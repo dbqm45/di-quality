@@ -16,6 +16,8 @@ obowiązują, poprawki wspólne dla wszystkich usług trafiają najpierw do szab
   organizacja z `session.roles`; inna organizacja to 404. Logowanie w przeglądarce tylko dla osoby, nigdy dla agenta
   ani konta usługowego, i bez zakresu `email` (DI3). Każda zmiana z formularza: token formularza sesji i origin z
   `PUBLIC_URL`.
+- Nowa trasa: wpis w `ROUTES` w `test/isolation.test.ts`, a gdy oddaje dane organizacji, także próby wejścia z drugiej
+  organizacji w `attempts()`.
 - Strony to HTML z serwera bez skryptów, z CSP `PAGE_CSP` (`default-src 'none'`, `style-src 'self'`): żadnego
   `<script>`, `style=` ani adresu spoza usługi. Każda wartość spoza kodu przez `escape()`. Kształty i stany z klas
   `dis-*` przypiętego `src/web/design/`; własne klasy `dq-*` w `src/web/assets/quality.css`, wartości tylko z tokenów.
