@@ -120,9 +120,10 @@ Kroki 2 i 3 nie zależą od innych. Krok 4 korzysta z testu z kroku 2.
 - **DI Identity, przed krokiem 5:** test na prawdziwym Keycloaku, że `di-quality-cli` z zakresem
   `openid organization:<alias>` (device grant, osoba w dwóch organizacjach) dostaje role tylko tej organizacji, także po
   odświeżeniu tokenu. `docs/plan-role-per-organizacja.md` podaje dla tego zakresu i pusty obiekt, i poprawny claim.
-- **DI Identity, decyzja DO2:** token klienta `di-quality-model` nie mówi, której organizacji dotyczy, więc gateway jednej
-  mógłby go użyć u drugiej. Zanim druga organizacja ustawi gateway z `suite_token`, potrzebny jest odbiorca
-  `di-model-gateway:<alias>`. Do tego czasu taka organizacja wybiera `app_key`.
+- **DI Identity, decyzja DO2:** token klienta `di-quality-model` nie mówił, której organizacji dotyczy, więc gateway
+  jednej mógłby go użyć u drugiej. Zrobione w kroku 8e planu modelu (`docs/plan-model-wielu-firm.md` w
+  `dbqm45/di-identity`): DI Quality prosi o token z zakresem `model-gateway-<alias>` organizacji żądania, z odbiorcą
+  `di-model-gateway:<alias>`; organizacja bez zakresu nie dostaje tokenu. Zalecenie `app_key` zostaje do kroku 8f.
 - **DI Definition:** `GET /api/suite/criteria` odpowiada tylko dla `CI_SUITE_ORGANIZATION` (punkt 4 planu pilotu). Druga
   organizacja widzi do tego czasu wyniki z tagów, bez treści kryteriów. Po zmianie trasa ma dalej sprawdzać, że
   przestrzeń należy do podanej organizacji.
