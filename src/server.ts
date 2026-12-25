@@ -9,6 +9,7 @@ import { postgresQualityStore } from './quality/store.ts';
 import { postgresSessionStore } from './web/sessions.ts';
 import { suiteApps } from './web/suite-apps.ts';
 import { definitionSource } from './quality/definition.ts';
+import { open } from './quality/sealed.ts';
 import { modelSource } from './quality/model-gateway.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -44,9 +45,16 @@ const app = buildApp({
     definition: config.definitionUrl
       ? definitionSource(
         { issuer: config.oidcIssuer, clientId: config.oidcAudience, clientSecret: config.oidcClientSecret, definitionUrl: config.definitionUrl },
-        { log: (reason) => app.log.warn({ reason }, "a story's criteria could not be read from DI Definition") },
+        {
+          log: (reason) => app.log.warn({ reason }, "a story's criteria could not be read from DI Definition"),
+          organizationToken: async (organization) => {
+            const stored = config.tokenKey ? await store.definitionToken(organization) : null;
+            return stored ? open(config.tokenKey!, organization, stored.sealed) : null;
+          },
+        },
       )
       : undefined,
+    tokenKey: config.tokenKey,
   },
   api: { store, publicUrl: config.publicUrl },
   model: {

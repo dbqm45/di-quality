@@ -45,16 +45,16 @@ before(async () => {
   mkdirSync(SHOTS, { recursive: true });
   // The forms check their origin, so the service must know the address the browser uses: a free port, chosen first.
   const port = await new Promise<number>((resolve) => { const srv = createServer().listen(0, '127.0.0.1', () => { const p = (srv.address() as AddressInfo).port; srv.close(() => resolve(p)); }); });
-  const t = setup({ accessToken: token({ organization: perOrg({ acme: ['editor'], globex: ['viewer'], initech: [], umbrella: ['editor'] }) }), publicUrl: `http://127.0.0.1:${port}`, apps: { organization: 'acme', applications: [
+  const t = setup({ accessToken: token({ organization: perOrg({ acme: ['editor'], globex: ['viewer'], initech: [], umbrella: ['editor'], hooli: ['admin'] }) }), publicUrl: `http://127.0.0.1:${port}`, apps: { organization: 'acme', applications: [
     { app: 'di-admin', name: 'Admin Console', url: 'https://identity.example.test/admin', access: true },
     { app: 'di-release', name: 'DI Release', url: 'https://release.example.test/', access: true },
     { app: 'di-decision', name: 'DI Decision', url: 'https://decision.example.test/', access: true },
     { app: 'di-definition', name: 'DI Definition', url: 'https://definition.example.test/', access: false },
     { app: 'di-quality', name: 'DI Quality', url: 'https://quality.example.test/', access: true },
     { app: 'di-channels', name: 'DI Channels', url: null, access: true },
-  ] }, definition });
+  ] }, definition, tokenKey: Buffer.alloc(32, 1) });
   session = `${SESSION_COOKIE}=${(await signIn(t)).cookie}`;
-  for (const org of ['globex', 'umbrella']) {
+  for (const org of ['globex', 'umbrella', 'hooli']) {
     const { cookie } = await signIn(t);
     await t.sessions.choose(createHash('sha256').update(cookie!).digest('hex'), org);
     sessionIn[org] = `${SESSION_COOKIE}=${cookie}`;
@@ -80,6 +80,8 @@ before(async () => {
   await t.store.createProject({ organization: 'acme', slug: 'shop-api', name: 'Shop API', createdBy: 'Ola Nowak' }, now);
   const mobile = await t.store.createProject({ organization: 'acme', slug: 'shop-mobile', name: 'Shop mobile', createdBy: 'Ola Nowak' }, now);
   await t.store.createToken(mobile.id, { hash: newUploadToken().hash, label: 'CI', createdBy: 'Ola Nowak', expiresAt: days(90) }, now);
+  // hooli (admin) has stored its DI Definition criteria token: the organization page shows its state and the forms.
+  await t.store.setDefinitionToken('hooli', 'v1.a.b.c', 'Ola Nowak', now);
   await t.app.listen({ host: '127.0.0.1', port });
   base = `http://127.0.0.1:${port}`;
   stop.push(() => t.app.close());
@@ -121,6 +123,7 @@ const PAGES: { name: string; path: string; signedIn: boolean; org?: string; stat
   { name: 'projects', path: '/o/acme', signedIn: true },
   { name: 'projects-empty', path: '/o/globex', signedIn: true, org: 'globex' },
   { name: 'projects-empty-editor', path: '/o/umbrella', signedIn: true, org: 'umbrella' },
+  { name: 'definition-token-admin', path: '/o/hooli', signedIn: true, org: 'hooli' },
   { name: 'project-new', path: '/o/acme/p/shop-api', signedIn: true },
   { name: 'project-new-token', path: '/o/acme/p/shop-mobile', signedIn: true },
   { name: 'project', path: '/o/acme/p/shop-web', signedIn: true },

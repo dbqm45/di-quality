@@ -39,6 +39,8 @@ const ROUTES: Record<string, 'data' | 'no organization data'> = {
   'GET /api/v1/model': 'data',
   'GET /o/:org': 'data',
   'POST /o/:org/projects': 'data',
+  'POST /o/:org/definition-token': 'data',
+  'POST /o/:org/definition-token/remove': 'data',
   'GET /o/:org/p/:slug': 'data',
   'GET /o/:org/p/:slug/e/:id': 'data',
   'GET /o/:org/p/:slug/e/:id/report.html': 'data',
@@ -98,9 +100,10 @@ async function service() {
     verifier: createVerifier({ issuer: ISSUER, audience: AUDIENCE, authorizedParties: ['di-quality-cli'], fetchJwks: async () => JWKS }),
     checkDatabase: async () => {},
     web: {
-      issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: PUBLIC, sessions, store, retentionDays: 90, fetchImpl,
+      issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: PUBLIC, sessions, store, retentionDays: 90, fetchImpl, tokenKey: Buffer.alloc(32, 5),
       suiteApps: { forPerson: async (organization) => { asked.push(organization); return null; } },
       definition: {
+        forget: (organization) => void asked.push(organization),
         story: async (organization, _workspace, key) => {
           asked.push(organization);
           const side = [ACME, GLOBEX].find((s) => s.org === organization && s.story === key);
@@ -157,6 +160,7 @@ async function fill(s: Service, side: Side) {
   for (const slug of ['shop', side.project]) {
     assert.equal((await admin.form(`/o/${side.org}/projects`, { name: `${slug} ${side.mark}`, slug })).statusCode, 303);
   }
+  assert.equal((await admin.form(`/o/${side.org}/definition-token`, { token: `dit_${side.mark.padEnd(43, 'x')}` })).statusCode, 303);
   const project = (await s.store.project(side.org, 'shop'))!;
   const { value, hash } = newUploadToken();
   const { id: tokenId } = await s.store.createToken(project.id, { hash, label: `CI ${side.mark}`, createdBy: `Admin ${side.mark}`, expiresAt: new Date(Date.now() + 86_400_000) }, new Date());
@@ -169,6 +173,7 @@ async function fill(s: Service, side: Side) {
 async function everythingOf(pool: pg.Pool, org: string) {
   const out: Record<string, unknown[]> = {};
   out.projects = (await pool.query('SELECT to_jsonb(p) AS row FROM projects p WHERE organization = $1 ORDER BY id', [org])).rows;
+  out.definition_tokens = (await pool.query('SELECT to_jsonb(t) AS row FROM definition_tokens t WHERE organization = $1', [org])).rows;
   for (const table of ['upload_tokens', 'executions', 'execution_files', 'criterion_results', 'project_events']) {
     out[table] = (await pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t WHERE project_id IN (SELECT id FROM projects WHERE organization = $1) ORDER BY to_jsonb(t)::text`, [org])).rows;
   }
@@ -217,6 +222,8 @@ function attempts(s: Service, me: Side, other: Side, person: Awaited<ReturnType<
     ...get(`${p}/s/:key`, "read the other's story under one's own project", `${mine}/s/${other.story}`),
     form('/organization', 'switch to the other organization', '/organization', { organization: other.org, next: `${o}/p/shop` }),
     form('/o/:org/projects', 'create a project', `${o}/projects`, { name: 'Planted', slug: 'planted' }),
+    form('/o/:org/definition-token', 'store a DI Definition token', `${o}/definition-token`, { token: `dit_${'p'.repeat(43)}` }),
+    form('/o/:org/definition-token/remove', 'remove the DI Definition token', `${o}/definition-token/remove`),
     form(`${p}/definition`, 'change the DI Definition workspace', `${o}/p/shop/definition`, { workspace: 'planted' }),
     form(`${p}/tokens`, 'create an upload token', `${o}/p/shop/tokens`, { label: 'Planted', days: '30' }),
     form(`${p}/tokens/:id/revoke`, 'revoke an upload token', `${o}/p/shop/tokens/${otherTokenId}/revoke`),

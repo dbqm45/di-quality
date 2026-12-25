@@ -16,7 +16,7 @@ const DAY = 86_400_000;
 
 async function freshPool() {
   const pool = createPool({ databaseUrl: url!, databaseSsl: false });
-  await pool.query('DROP TABLE IF EXISTS project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
+  await pool.query('DROP TABLE IF EXISTS definition_tokens, project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
   return pool;
 }
 
@@ -24,7 +24,7 @@ test('migrations apply once and sessions are kept until they expire or end', { s
   const pool = await freshPool();
   try {
     const [first, second] = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql']);
+    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql', '005_definition_token.sql']);
     const store = postgresSessionStore(pool);
     const now = new Date();
     const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'], globex: ['editor'] }, organization: 'acme', csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
@@ -186,6 +186,7 @@ test('the Postgres store keeps the rules', { skip }, async () => {
       other.release();
     }
     await storyRules(store);
+    await definitionTokenRules(store);
   } finally {
     await pool.end();
   }
@@ -198,4 +199,19 @@ test('the memory store keeps the same rules', async () => {
     return store.executions.reduce((n, e) => n + e.criteria.length, 0);
   });
   await storyRules(store);
+  await definitionTokenRules(store);
 });
+
+/** An organization's sealed DI Definition token: one per organization, replaced in place, removed on its own. */
+async function definitionTokenRules(store: QualityStore) {
+  const at = new Date('2026-12-25T10:00:00.000Z');
+  assert.equal(await store.definitionToken('acme'), null);
+  await store.setDefinitionToken('acme', 'v1.a.b.c', 'Ola', at);
+  await store.setDefinitionToken('globex', 'v1.g.g.g', 'Gil', at);
+  await store.setDefinitionToken('acme', 'v1.d.e.f', 'Ala', new Date(at.getTime() + 1000));
+  assert.deepEqual(await store.definitionToken('acme'), { sealed: 'v1.d.e.f', setBy: 'Ala', setAt: new Date(at.getTime() + 1000) });
+  assert.equal(await store.removeDefinitionToken('acme'), true);
+  assert.equal(await store.removeDefinitionToken('acme'), false);
+  assert.equal(await store.definitionToken('acme'), null);
+  assert.equal((await store.definitionToken('globex'))!.sealed, 'v1.g.g.g');
+}
