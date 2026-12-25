@@ -95,8 +95,8 @@ Rekomendacje 1–3 przedstawione właścicielowi 2026-12-24; przyjęcie tego PR-
    zakres w sesji i pokazuje organizację. Bez opcji prosi o `organization:*`, jak dziś. Gdy `QA_QUALITY_ORG` różni się od
    organizacji zalogowania, `qa` nie wysyła i mówi dlaczego. Wymaga potwierdzenia z DI Identity (niżej).
    - Zrobione: `dbqm45/qa-platform#22` (qa 0.2.11), sprawdzone ręcznie na Keycloak 26.7.5 z realmem z `configure`
-     DI Identity; token z `organization:<alias>` niesie tylko tę organizację, także po odświeżeniu. Test w CI
-     DI Identity jest osobną pozycją w „Potrzebach od innych aplikacji”.
+     DI Identity; token z `organization:<alias>` niesie tylko tę organizację, także po odświeżeniu. Od
+     `dbqm45/di-identity#81` pilnuje tego test w CI DI Identity („Potrzeby od innych aplikacji”).
 6. **Koniec nagłówka `X-Quality-Organization`** w `POST /api/v1/executions` i `GET /api/v1/model` (decyzja 2), po wydaniu
    `qa` z kroku 5. Strona „Get started” podaje nowe polecenie zamiast `QA_QUALITY_ORG`. Test: nagłówek niczego nie
    zmienia. Potem `qa` przestaje go wysyłać.
@@ -139,7 +139,8 @@ Kroki 2 i 3 nie zależą od innych. Krok 4 korzysta z testu z kroku 2.
 - **DI Identity, przed krokiem 5:** test na prawdziwym Keycloaku, że `di-quality-cli` z zakresem
   `openid organization:<alias>` (device grant, osoba w dwóch organizacjach) dostaje role tylko tej organizacji, także po
   odświeżeniu tokenu. `docs/plan-role-per-organizacja.md` podaje dla tego zakresu i pusty obiekt, i poprawny claim.
-  Sprawdzone ręcznie przy `dbqm45/qa-platform#22` (poprawny claim); w CI DI Identity jeszcze nie.
+  Zrobione: `dbqm45/di-identity#81`, test „qa login --organization” w `test/keycloak.test.ts` (logowanie urządzeniem,
+  dwa odświeżenia, weryfikator z odbiorcą `di-quality`); przechodzi na Keycloak 26.7 i sprawdza każdą jego nową wersję.
 - **DI Identity, decyzja DO2:** token klienta `di-quality-model` nie mówił, której organizacji dotyczy, więc gateway
   jednej mógłby go użyć u drugiej. Zrobione w kroku 8e planu modelu (`docs/plan-model-wielu-firm.md` w
   `dbqm45/di-identity`): DI Quality prosi o token z zakresem `model-gateway-<alias>` organizacji żądania, z odbiorcą
