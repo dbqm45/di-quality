@@ -129,7 +129,13 @@ test('a sealed token opens only with its key and organization; the sealed text d
   assert.throws(() => open(key, 'globex', sealed), SealError);
   assert.throws(() => open(Buffer.alloc(32, 8), 'acme', sealed), SealError);
   assert.throws(() => open(key, 'acme', 'v2.a.b.c'), SealError);
-  assert.throws(() => open(key, 'acme', sealed.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))), SealError);
+  // A changed byte of the tag or the text (not a changed character: base64's last one may carry unused bits).
+  const parts = sealed.split('.');
+  for (const i of [2, 3]) {
+    const bytes = Buffer.from(parts[i]!, 'base64url');
+    bytes[0] = bytes[0]! ^ 1;
+    assert.throws(() => open(key, 'acme', parts.map((p, j) => (j === i ? bytes.toString('base64url') : p)).join('.')), SealError);
+  }
 });
 
 test("an answer is checked against what was asked; a bad one is a failure, not the page's content", async () => {
