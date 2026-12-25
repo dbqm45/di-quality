@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.1.10] - 2026-12-25
+
+### Added
+
+- **web:** read criteria with an organization's own definition token (#13)
+
 ## [0.1.9] - 2026-12-24
 
 ### Fixed
