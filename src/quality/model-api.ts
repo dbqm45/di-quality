@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { TokenError, rolesIn, type Identity, type Verifier } from '../auth/oidc.ts';
-import { ORGANIZATION_HEADER, UPLOAD_ROLES, tokenBuckets } from './api.ts';
+import { TokenError, type Identity, type Verifier } from '../auth/oidc.ts';
+import { tokenBuckets, uploadOrganization } from './api.ts';
 import { hashToken, isUploadToken } from './model.ts';
 import { SuiteServiceError } from '../suite-service.ts';
 import type { ModelSource } from './model-gateway.ts';
@@ -25,7 +25,6 @@ import type { QualityStore } from './store.ts';
  */
 
 export const MODEL_BUCKET = { burst: 10, perSecond: 1 / 6 } as const;
-const ORG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export interface ModelApiInput {
   store: QualityStore;
@@ -80,19 +79,9 @@ export function modelRoutes(app: FastifyInstance, input: ModelApiInput): void {
       refuse(reply.header('retry-after', String(wait)), 429, 'too many requests from you; try again later');
       return null;
     }
-    const mine = identity.organizations.filter((o) => ORG.test(o) && rolesIn(identity, o).some((r) => (UPLOAD_ROLES as readonly string[]).includes(r)));
-    const named = request.headers[ORGANIZATION_HEADER];
-    const asked = typeof named === 'string' && named.trim() ? named.trim() : null;
-    if (asked !== null) {
-      if (!mine.includes(asked)) {
-        refuse(reply, 403, `you are not an editor or admin of DI Quality in the organization ${asked.slice(0, 64)}`);
-        return null;
-      }
-      return asked;
-    }
-    if (mine.length === 1) return mine[0]!;
-    if (!mine.length) refuse(reply, 403, 'you are not an editor or admin of DI Quality in any organization; ask an administrator of yours');
-    else refuse(reply, 409, `you are an editor or admin in ${[...mine].sort().join(', ')}: name one with QA_QUALITY_ORG`);
+    const chosen = uploadOrganization(identity);
+    if ('organization' in chosen) return chosen.organization;
+    refuse(reply, chosen.status, chosen.error);
     return null;
   };
 

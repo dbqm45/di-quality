@@ -175,15 +175,17 @@ test("an answer outside the contract is a 503: another organization, a base_url 
   }
 });
 
-test('a person from qa login: an editor or admin in one organization, or the one they name; never a viewer, an agent or a service', async () => {
+test('a person from qa login: an editor or admin in exactly one organization; never a viewer, an agent or a service', async () => {
   const s = setup({ connections: { acme: CONNECTION, globex: { ...CONNECTION, organization: 'globex' } } });
   assert.equal((await ask(s, personToken({ acme: ['editor'], initech: ['viewer'] }))).json().connection.organization, 'acme');
   const both = personToken({ acme: ['editor'], globex: ['admin'] });
   const which = await ask(s, both);
   assert.equal(which.statusCode, 409);
-  assert.match(which.json().error, /acme, globex: name one with QA_QUALITY_ORG/);
-  assert.equal((await ask(s, both, { 'x-quality-organization': 'globex' })).json().connection.organization, 'globex');
-  assert.equal((await ask(s, personToken({ acme: ['editor'] }), { 'x-quality-organization': 'globex' })).statusCode, 403, 'not theirs');
+  assert.match(which.json().error, /acme, globex; a sign-in works in one: run qa login --organization <alias>/);
+  assert.equal((await ask(s, both, { 'x-quality-organization': 'globex' })).statusCode, 409, 'the old header chooses nothing');
+  assert.equal((await ask(s, personToken({ globex: ['admin'] }))).json().connection.organization, 'globex');
+  const header = await ask(s, personToken({ acme: ['editor'] }), { 'x-quality-organization': 'globex' });
+  assert.equal(header.json().connection.organization, 'acme', 'a header naming another organization changes nothing');
   assert.equal((await ask(s, personToken({ acme: ['viewer'] }))).statusCode, 403, 'a viewer');
   assert.equal((await ask(s, agentToken())).statusCode, 403, 'an agent');
   assert.equal((await ask(s, serviceToken())).statusCode, 403, 'a service account');

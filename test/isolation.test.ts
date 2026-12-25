@@ -229,14 +229,15 @@ function attempts(s: Service, me: Side, other: Side, person: Awaited<ReturnType<
     form(`${p}/tokens/:id/revoke`, 'revoke an upload token', `${o}/p/shop/tokens/${otherTokenId}/revoke`),
     form(`${p}/tokens/:id/revoke`, "revoke the other's token id under one's own project", `${mine}/tokens/${otherTokenId}/revoke`),
     form(`${p}/delete`, 'delete the project', `${o}/p/shop/delete`, { confirm: `shop ${other.mark}` }),
-    run('send with the sign-in, naming the other organization', cli, runOf(me, 'ex-same'), 403, named),
+    // The header names nothing since step 6: the run goes to the sign-in's one organization, as its own run sent again.
+    run('send with the sign-in, naming the other organization in the header', cli, runOf(me, 'ex-same'), 200, named),
     run("send with the sign-in to the other's project", cli, runOf(me, 'ex-same', other.project), 404),
     run("send with the upload token to the other's project", token, runOf(me, 'ex-same', other.project), 422, named),
     run('send with the upload token, naming the other organization in the body', token, { ...runOf(me, 'ex-same'), organization: other.org }, 400),
     run('send with the sign-in, naming the other organization in the body', cli, { ...runOf(me, 'ex-same'), organization: other.org }, 400),
     // Taken, as one's own run of the same id sent again; the other's stays (checked on the database below).
     run('send with the upload token, naming the other organization in the header', token, runOf(me, 'ex-same'), 200, named),
-    model('ask for the model with the sign-in, naming the other organization', cli, 403, '', named),
+    model('ask for the model with the sign-in, naming the other organization in the header', cli, 200, '', named),
     model('ask for the model with the sign-in, the other organization in the address', cli, 200, `?organization=${other.org}`),
     model('ask for the model with the upload token, naming the other organization', token, 200, `?organization=${other.org}`, named),
   ];

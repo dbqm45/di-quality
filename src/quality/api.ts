@@ -52,12 +52,25 @@ export interface ApiInput {
 
 /** The roles that may send runs, as they may make upload tokens. */
 export const UPLOAD_ROLES = ['editor', 'admin'] as const;
-/** The organization a person names when a project id exists in more than one of theirs (qa: QA_QUALITY_ORG). */
-export const ORGANIZATION_HEADER = 'x-quality-organization';
 const ORG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-/** A credential that passed: a project's token, or a person with the organizations they may send runs to. */
-type Sender = { kind: 'token'; grant: TokenGrant } | { kind: 'person'; identity: Identity; organizations: string[] };
+/** A credential that passed: a project's token, or a person with the one organization they may send runs to. */
+type Sender = { kind: 'token'; grant: TokenGrant } | { kind: 'person'; identity: Identity; organization: string };
+
+/**
+ * The one organization where a person's access token makes them an editor or admin of DI Quality, or the refusal.
+ * A person token works in one organization (decision 2 of docs/plan-wielodostepnosc.md): a token naming several asks
+ * for `qa login --organization`; nothing in the request chooses among them.
+ */
+export function uploadOrganization(identity: Identity): { organization: string } | { status: 403 | 409; error: string } {
+  const mine = identity.organizations.filter((o) => ORG.test(o) && rolesIn(identity, o).some((r) => (UPLOAD_ROLES as readonly string[]).includes(r)));
+  if (mine.length === 1) return { organization: mine[0]! };
+  if (!mine.length) return { status: 403, error: 'you are not an editor or admin of DI Quality in any organization; ask an administrator of yours' };
+  return {
+    status: 409,
+    error: `you are an editor or admin of DI Quality in ${[...mine].sort().join(', ')}; a sign-in works in one: run qa login --organization <alias>`,
+  };
+}
 
 const refuse = (reply: FastifyReply, status: number, error: string) => reply.code(status).header('cache-control', 'no-store').send({ error });
 
@@ -79,11 +92,9 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
     if (identity.kind !== 'person') return refuse(reply, 403, 'only a person sends runs with qa login; an agent or an application uses an upload token');
     const wait = buckets.take(`person:${identity.sub}`, now());
     if (wait) return refuse(reply.header('retry-after', String(wait)), 429, 'too many runs from you; try again later');
-    const organizations = identity.organizations.filter((o) => ORG.test(o) && rolesIn(identity, o).some((r) => (UPLOAD_ROLES as readonly string[]).includes(r)));
-    if (!organizations.length) {
-      return refuse(reply, 403, 'you are not an editor or admin of DI Quality in any organization; ask an administrator of yours, or use an upload token');
-    }
-    senders.set(request, { kind: 'person', identity, organizations });
+    const chosen = uploadOrganization(identity);
+    if ('error' in chosen) return refuse(reply, chosen.status, chosen.status === 403 ? `${chosen.error}, or use an upload token` : chosen.error);
+    senders.set(request, { kind: 'person', identity, organization: chosen.organization });
   };
 
   // The credential is checked before the body is read, so a request without a working one never costs a 20 MB parse.
@@ -104,30 +115,13 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
     senders.set(request, { kind: 'token', grant });
   };
 
-  /** The project a person's run goes to: in the named organization, else the only one of theirs holding that id. */
-  const personGrant = async (request: FastifyRequest, reply: FastifyReply, sender: Extract<Sender, { kind: 'person' }>, slug: string): Promise<UploadGrant | null> => {
-    const named = request.headers[ORGANIZATION_HEADER];
-    const asked = typeof named === 'string' && named.trim() ? named.trim() : null;
-    if (asked !== null && !sender.organizations.includes(asked)) {
-      refuse(reply, 403, `you are not an editor or admin of DI Quality in the organization ${asked.slice(0, 64)}`);
+  /** The project a person's run goes to: the project with that id in their one organization. */
+  const personGrant = async (reply: FastifyReply, sender: Extract<Sender, { kind: 'person' }>, slug: string): Promise<UploadGrant | null> => {
+    const p = await input.store.project(sender.organization, slug);
+    if (!p) {
+      refuse(reply, 404, `the organization ${sender.organization} has no project ${slug} (qa.yaml); an editor creates it in DI Quality first`);
       return null;
     }
-    const found = [];
-    for (const org of asked !== null ? [asked] : sender.organizations) {
-      const project = await input.store.project(org, slug);
-      if (project) found.push(project);
-    }
-    if (!found.length) {
-      refuse(reply, 404, asked !== null
-        ? `the organization ${asked} has no project ${slug} (qa.yaml); an editor creates it in DI Quality first`
-        : `no organization where you are an editor or admin has a project ${slug} (qa.yaml); an editor creates it in DI Quality first`);
-      return null;
-    }
-    if (found.length > 1) {
-      refuse(reply, 409, `the project ${slug} is in ${found.map((p) => p.organization).sort().join(', ')}: name one with QA_QUALITY_ORG`);
-      return null;
-    }
-    const p = found[0]!;
     return { project: { id: p.id, organization: p.organization, slug: p.slug }, tokenId: null, person: sender.identity.name };
   };
 
@@ -147,7 +141,7 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
         return refuse(reply, 422, `the run belongs to project ${upload.projectId} (qa.yaml), the token to project ${grant.project.slug}`);
       }
     } else {
-      const found = await personGrant(request, reply, sender, upload.projectId);
+      const found = await personGrant(reply, sender, upload.projectId);
       if (!found) return reply;
       grant = found;
       // Who started it is who signed in, whatever the body says.

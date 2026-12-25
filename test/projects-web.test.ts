@@ -63,7 +63,8 @@ test("a project without runs shows its own Get started: lines to copy for qa log
   const esc = (t: string) => t.replace(/[.]/g, '\\.');
   assert.match(before, new RegExp(`export QA_SUITE_ISSUER=${esc(ISSUER)}\nexport QA_QUALITY_URL=${esc(PUBLIC)}\nuv run qa login\nuv run qa test -c &lt;application folder&gt;/qa\\.yaml`));
   assert.doesNotMatch(before, /QA_QUALITY_TOKEN=&lt;/, 'the laptop needs no token');
-  assert.match(before, /add <code>export QA_QUALITY_ORG=acme<\/code>/);
+  assert.match(before, /sign in to this one with <code>uv run qa login --organization acme<\/code>/);
+  assert.doesNotMatch(before, /QA_QUALITY_ORG/);
   assert.match(before, /- uses: dbqm45\/qa-platform\/.github\/actions\/qa-test@v0\.2\.4\n  with:\n    quality-url: \$\{\{ vars\.QA_QUALITY_URL \}\}\n    quality-token: \$\{\{ secrets\.QA_QUALITY_TOKEN \}\}/);
   assert.match(before, /Make one in <a href="#upload-tokens">Upload tokens<\/a> below/);
   assert.match(before, /<section class="dis-frame" id="upload-tokens">/);
