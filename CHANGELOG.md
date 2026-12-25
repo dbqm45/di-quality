@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.2.0] - 2026-12-25
+
+### Breaking
+
+- **api:** make a person's sign-in work in one organization (#14)
+
 ## [0.1.10] - 2026-12-25
 
 ### Added
