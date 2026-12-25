@@ -119,7 +119,7 @@ test("qa login's token is refused for a viewer, an organization without the proj
   assert.match(viewer.json().error, /not an editor or admin of DI Quality in any organization/);
   const elsewhere = await send(s.app, personToken({ globex: ['editor'] }), upload());
   assert.equal(elsewhere.statusCode, 404);
-  assert.match(elsewhere.json().error, /no organization where you are an editor or admin has a project shop/);
+  assert.match(elsewhere.json().error, /the organization globex has no project shop/);
   assert.equal((await send(s.app, agentToken({ organization: perOrg({ acme: ['editor'] }) }), upload())).statusCode, 403);
   const service = await send(s.app, serviceToken('di-channels', { resource_access: { 'di-quality': { roles: ['editor'] } } }), upload());
   assert.equal(service.statusCode, 403);
@@ -134,20 +134,23 @@ test("qa login's token is refused for a viewer, an organization without the proj
   assert.equal(s.store.executions.length, 0);
 });
 
-test('a project id in two of the person\'s organizations needs X-Quality-Organization; a named organization must be theirs and hold it', async () => {
+test('a sign-in that makes the person an editor or admin in several organizations is refused: qa login --organization picks one', async () => {
   const s = await withToken();
   await s.store.createProject({ organization: 'globex', slug: 'shop', name: 'Shop', createdBy: 'Ola Nowak' }, new Date());
-  const both = personToken({ acme: ['editor'], globex: ['admin'], initech: ['editor'] });
-  const ambiguous = await send(s.app, both, upload());
-  assert.equal(ambiguous.statusCode, 409);
-  assert.match(ambiguous.json().error, /in acme, globex: name one with QA_QUALITY_ORG/);
-  const named = await send(s.app, both, upload(), { 'x-quality-organization': 'globex' });
-  assert.equal(named.statusCode, 201);
-  assert.deepEqual(named.json(), { url: `${PUBLIC}/o/globex/p/shop/e/ex-20261214-0001` });
-  assert.equal((await send(s.app, both, upload(), { 'x-quality-organization': 'initech' })).statusCode, 404, 'theirs, but without the project');
-  assert.equal((await send(s.app, both, upload(), { 'x-quality-organization': 'umbrella' })).statusCode, 403, 'not theirs');
-  assert.equal((await send(s.app, personToken({ acme: ['editor'], globex: ['viewer'] }), upload(), { 'x-quality-organization': 'globex' })).statusCode, 403, 'a viewer there');
-  assert.equal(s.store.executions.length, 1);
+  const several = personToken({ acme: ['editor'], globex: ['admin'], initech: ['editor'] });
+  const refused = await send(s.app, several, upload());
+  assert.equal(refused.statusCode, 409);
+  assert.match(refused.json().error, /in acme, globex, initech; a sign-in works in one: run qa login --organization <alias>/);
+  const onlyOne = await send(s.app, personToken({ acme: ['editor'], initech: ['admin'] }), upload());
+  assert.equal(onlyOne.statusCode, 409, 'even when the project is in one of them');
+  assert.equal((await send(s.app, several, upload(), { 'x-quality-organization': 'globex' })).statusCode, 409, 'the old header chooses nothing');
+  const globex = await send(s.app, personToken({ globex: ['admin'], acme: ['viewer'] }), upload());
+  assert.equal(globex.statusCode, 201, 'one organization where the person sends runs; a viewer elsewhere does not count');
+  assert.deepEqual(globex.json(), { url: `${PUBLIC}/o/globex/p/shop/e/ex-20261214-0001` });
+  const header = await send(s.app, personToken({ acme: ['editor'] }), upload({ id: 'ex-h' }), { 'x-quality-organization': 'globex' });
+  assert.equal(header.statusCode, 201, 'a header naming another organization changes nothing');
+  assert.deepEqual(header.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-h` });
+  assert.equal(s.store.executions.length, 2);
 });
 
 test("each person has a bucket, apart from the project's tokens", async () => {

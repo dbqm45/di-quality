@@ -262,7 +262,7 @@ ${snippet('qa.yaml', yaml)}
 <h4 class="dq-step__way">From a laptop, signed in as yourself</h4>
 <p>No token: <code>qa login</code> shows a code to confirm in the browser, and each run is sent in your name. ${editor ? 'You' : 'Editors and admins'} can send runs this way (<code>qa</code> 0.2.5 or newer, from a checkout of <code>dbqm45/qa-platform</code>):</p>
 ${snippet('Commands for a laptop', laptop)}
-<p>When the project id is also in another of your organizations, add <code>export QA_QUALITY_ORG=${escape(v.org)}</code>.</p>
+<p>A sign-in works in one organization. When you are an editor or admin in more than one, sign in to this one with <code>uv run qa login --organization ${escape(v.org)}</code>.</p>
 <h4 class="dq-step__way">From CI, with an upload token</h4>
 <p>${tokenNote} In GitHub Actions, set the variable <code>QA_QUALITY_URL=${escape(v.publicUrl)}</code> and the secret <code>QA_QUALITY_TOKEN</code>:</p>
 ${snippet('GitHub Actions step', ci)}`;
