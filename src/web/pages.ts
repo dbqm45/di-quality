@@ -156,6 +156,42 @@ export interface ProjectsView {
   /** A refused new project: the reason and what was typed. */
   problem?: string;
   values?: { name: string; slug: string };
+  /** The organization's DI Definition criteria token; left out when DI Definition is not connected. */
+  definition?: DefinitionTokenView;
+}
+
+export interface DefinitionTokenView {
+  /** QUALITY_TOKEN_KEY is set, so a token can be stored. */
+  canStore: boolean;
+  /** Who stored the token and when (never the token), or null. */
+  token: { setBy: string; setAt: Date } | null;
+  /** A refused token: the reason. */
+  problem?: string;
+}
+
+/** The shape of a DI Definition organization token (dbqm45/ci_for_sdlc packages/server/src/api-tokens.ts). */
+export const DEFINITION_TOKEN = /^dit_[A-Za-z0-9_-]{32,128}$/;
+
+/** The organization's DI Definition criteria token: its state for everyone, the form for an admin. */
+function definitionTokenSection(v: ProjectsView & { definition: DefinitionTokenView }): string {
+  const org = escape(v.org);
+  const d = v.definition;
+  const admin = v.roles.includes('admin');
+  const state = d.token
+    ? `<p>${pill('ok', 'Token stored')} Stored by ${escape(d.token.setBy)}, ${escape(when(d.token.setAt))}. Stories of ${org} are read with it.</p>`
+    : `<p>${pill('neutral', 'No token')} Stories are read with DI Quality's own access, which DI Definition gives only for its suite organization.</p>`;
+  let action: string;
+  if (!admin) action = `<p class="dis-muted">An admin of DI Quality in ${org} stores the token.</p>`;
+  else if (!d.canStore) action = `<p class="dis-muted">The operator of this installation has not set QUALITY_TOKEN_KEY, so no token can be stored yet.</p>`;
+  else {
+    const base = `/o/${org}/definition-token`;
+    action = `${problemBanner(d.problem)}<form method="post" action="${base}" class="dq-form">${csrfField(v.csrf)}
+<div class="dis-field"><label class="dis-label" for="definition-token">${d.token ? 'New criteria token' : 'Criteria token'}</label><input class="dis-input dis-mono" id="definition-token" name="token" type="password" required autocomplete="off" maxlength="140" aria-describedby="definition-token-hint"><span class="dis-hint" id="definition-token-hint">An admin of ${org} makes it in DI Definition: Settings, organization tokens, scope criteria. It starts with dit_ and is never shown here again.</span></div>
+<div class="dis-actions"><button type="submit" class="dis-btn dis-btn--primary">${d.token ? 'Replace token' : 'Store token'}</button></div></form>${
+  d.token ? `<form method="post" action="${base}/remove" class="dq-inline">${csrfField(v.csrf)}<button type="submit" class="dis-btn dis-btn--danger dis-btn--sm">Remove token</button></form>` : ''}`;
+  }
+  return `<section class="dis-frame" id="definition"><div class="dis-frame__head"><h2 class="dis-frame__title">DI Definition criteria token</h2><span class="dis-muted">acceptance criteria of the stories</span></div>
+<div class="dis-card dis-card--pad-lg">${state}${action}</div></section>`;
 }
 
 /** The projects of an organization: each with its runs received, and for an editor the form for a new one. */
@@ -190,7 +226,7 @@ export function projectsBody(v: ProjectsView): string {
 ${step(1, 'Create the project', 'next', first)}
 ${step(2, 'Choose how runs get here', 'todo', '<p>From a laptop: <code>qa login</code>, in your own name, no token. From CI: an upload token, made on the project\'s page.</p>')}
 ${step(3, 'Run qa test', 'todo', '<p>Each run sends its results and report here. The project\'s page shows the exact lines to copy.</p>')}
-</ol></div></section>`;
+</ol></div></section>${v.definition ? definitionTokenSection({ ...v, definition: v.definition }) : ''}`;
   }
   const form = editor
     ? `<section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">New project</h2><span class="dis-muted">one per qa.yaml</span></div>
@@ -201,7 +237,7 @@ ${step(3, 'Run qa test', 'todo', '<p>Each run sends its results and report here.
   }</tbody></table></div>`;
   return `<h1 class="dis-h1">Projects</h1>
 <p class="dis-lead">The test runs of ${org}: each project's runs, their report and the acceptance criteria they cover.</p>
-${list}${form}`;
+${list}${form}${v.definition ? definitionTokenSection({ ...v, definition: v.definition }) : ''}`;
 }
 
 /** The qa release whose GitHub Action the guide names (its quality-* inputs exist since 0.2.3). */
@@ -521,7 +557,9 @@ export function storyBody(v: StoryView): string {
       ? note('Not found in DI Definition', `DI Definition has no ${escape(v.key)} in workspace ${workspace} of ${escape(v.org)}. The criteria below are those the tests name; an editor can choose another workspace on the project's page.`)
       : v.lookup.state === 'unavailable'
         ? note('DI Definition cannot be reached', 'The criteria below are those the tests name, without their text. Open the page again in a minute.')
-        : '';
+        : v.lookup.state === 'refused'
+          ? note("DI Definition refused the organization's token", `The criteria below are those the tests name, without their text. An admin of ${escape(v.org)} makes a new criteria token in DI Definition and stores it on <a href="/o/${escape(v.org)}#definition">the organization's page</a>.`)
+          : '';
   const envs = v.coverage.environments;
   const head = `<tr><th scope="col">Criterion</th>${envs.map((e) => `<th scope="col">${escape(e)}</th>`).join('')}</tr>`;
   const rows = v.coverage.rows.map((r) => {

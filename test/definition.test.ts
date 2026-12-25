@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { storyCoverage, verdictOf } from '../src/quality/coverage.ts';
 import { DEFINITION_CACHE_MS, DEFINITION_FAILURE_MS, definitionSource, parseStory } from '../src/quality/definition.ts';
+import { SealError, open, seal } from '../src/quality/sealed.ts';
 import { ISSUER } from './helpers.ts';
 
 // A story's criteria from DI Definition (step Q4): the client with DI Quality's service token, its checks of the answer,
@@ -34,8 +35,10 @@ function fake(answers: Array<{ status: number; body?: unknown } | 'down'>) {
   return { calls, asks, fetchImpl, tokens: () => tokens };
 }
 
-const source = (f: ReturnType<typeof fake>, now = () => 0, log?: (r: string) => void) =>
-  definitionSource({ issuer: ISSUER, clientId: 'di-quality', clientSecret: 'dummy-secret', definitionUrl: DEFINITION }, { fetchImpl: f.fetchImpl, now, log });
+const source = (f: ReturnType<typeof fake>, now = () => 0, log?: (r: string) => void, organizationToken?: (o: string) => Promise<string | null>) =>
+  definitionSource({ issuer: ISSUER, clientId: 'di-quality', clientSecret: 'dummy-secret', definitionUrl: DEFINITION }, { fetchImpl: f.fetchImpl, now, log, organizationToken });
+
+const ORG_TOKEN = `dit_${'a'.repeat(43)}`;
 
 test("asks DI Definition with DI Quality's service token for one story of one organization and workspace", async () => {
   const f = fake([{ status: 200, body: answer() }]);
@@ -82,6 +85,57 @@ test('a refused token is renewed once; a 403 says the role is missing; bad value
     assert.deepEqual(await source(g).story(o!, w!, k!), { state: 'unknown' });
   }
   assert.equal(g.calls.length, 0);
+});
+
+test("an organization with its own criteria token is asked with it, never with the service account; others keep the service account", async () => {
+  const f = fake([{ status: 200, body: answer({ organization: 'globex' }) }, { status: 200, body: answer() }]);
+  const s = source(f, () => 0, undefined, async (o) => (o === 'globex' ? ORG_TOKEN : null));
+  assert.equal((await s.story('globex', 'default', 'PAY-124')).state, 'found');
+  assert.equal(f.tokens(), 0, 'no service token was fetched for globex');
+  assert.equal((await s.story('acme', 'default', 'PAY-124')).state, 'found');
+  assert.deepEqual(f.asks().map((a) => a.auth), [`Bearer ${ORG_TOKEN}`, 'Bearer t1']);
+});
+
+test("a token DI Definition no longer takes (401) or refuses (403) is 'refused', kept a minute, logged without the token; forget drops the kept answers", async () => {
+  let t = 0;
+  const logs: string[] = [];
+  const f = fake([{ status: 401 }, { status: 403 }, { status: 200, body: answer() }]);
+  const s = source(f, () => t, (r) => logs.push(r), async () => ORG_TOKEN);
+  const first = await s.story('acme', 'default', 'PAY-124');
+  assert.equal(first.state, 'refused');
+  assert.match((first as { reason: string }).reason, /no longer takes the organization's criteria token \(401\)/);
+  assert.equal(f.asks().length, 1, 'no second try, no service account');
+  t += DEFINITION_FAILURE_MS;
+  assert.match(((await s.story('acme', 'default', 'PAY-124')) as { reason: string }).reason, /\(403\)/);
+  s.forget!('acme');
+  assert.equal((await s.story('acme', 'default', 'PAY-124')).state, 'found');
+  assert.equal(f.asks().length, 3);
+  assert.ok(!logs.join('').includes(ORG_TOKEN));
+  assert.equal(logs.length, 2);
+});
+
+test("a stored token that does not open is 'unavailable' and its reason names the key, not the token", async () => {
+  const s = source(fake([]), () => 0, undefined, async () => { throw new SealError('the stored token does not open with QUALITY_TOKEN_KEY'); });
+  assert.deepEqual(await s.story('acme', 'default', 'PAY-124'), { state: 'unavailable', reason: 'the stored token does not open with QUALITY_TOKEN_KEY' });
+});
+
+test('a sealed token opens only with its key and organization; the sealed text does not hold it', () => {
+  const key = Buffer.alloc(32, 7);
+  const sealed = seal(key, 'acme', ORG_TOKEN);
+  assert.match(sealed, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  assert.ok(!sealed.includes(ORG_TOKEN.slice(4, 20)));
+  assert.notEqual(seal(key, 'acme', ORG_TOKEN), sealed, 'a new nonce each time');
+  assert.equal(open(key, 'acme', sealed), ORG_TOKEN);
+  assert.throws(() => open(key, 'globex', sealed), SealError);
+  assert.throws(() => open(Buffer.alloc(32, 8), 'acme', sealed), SealError);
+  assert.throws(() => open(key, 'acme', 'v2.a.b.c'), SealError);
+  // A changed byte of the tag or the text (not a changed character: base64's last one may carry unused bits).
+  const parts = sealed.split('.');
+  for (const i of [2, 3]) {
+    const bytes = Buffer.from(parts[i]!, 'base64url');
+    bytes[0] = bytes[0]! ^ 1;
+    assert.throws(() => open(key, 'acme', parts.map((p, j) => (j === i ? bytes.toString('base64url') : p)).join('.')), SealError);
+  }
 });
 
 test("an answer is checked against what was asked; a bad one is a failure, not the page's content", async () => {

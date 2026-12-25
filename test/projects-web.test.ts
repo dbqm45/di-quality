@@ -5,9 +5,10 @@ import { AUDIENCE, ISSUER, token } from './helpers.ts';
 import { post, send, upload } from './quality-fixtures.ts';
 import { PUBLIC, perOrg, setup, signIn } from './web-fixtures.ts';
 import type { DefinitionSource, StoryLookup } from '../src/quality/definition.ts';
+import { open } from '../src/quality/sealed.ts';
 
 /** Signed in with the given roles; the session's form token comes from the store, as the page would hold it. */
-async function as(roles: Record<string, string[]>, over: { definition?: DefinitionSource } = {}) {
+async function as(roles: Record<string, string[]>, over: { definition?: DefinitionSource; tokenKey?: Buffer | null } = {}) {
   const s = setup({ accessToken: token({ organization: perOrg(roles) }), ...over });
   const { cookie } = await signIn(s);
   const csrf = [...s.sessions.sessions.values()][0]!.csrf;
@@ -307,13 +308,15 @@ test("another organization's runs and reports are 404, even with the same projec
 /** A DI Definition that answers from a table by organization, workspace and key, and notes what it was asked. */
 function fakeDefinition(table: Record<string, StoryLookup>) {
   const asked: string[] = [];
+  const forgot: string[] = [];
   const definition: DefinitionSource = {
     story: async (organization, workspace, key) => {
       asked.push(`${organization} ${workspace} ${key}`);
       return table[`${organization} ${workspace} ${key}`] ?? { state: 'unknown' };
     },
+    forget: (organization) => void forgot.push(organization),
   };
-  return { definition, asked };
+  return { definition, asked, forgot };
 }
 
 const PAY_124: StoryLookup = {
@@ -435,4 +438,87 @@ test('an editor sets the DI Definition workspace; a viewer cannot, nor a form fr
   assert.doesNotMatch((await viewer.page('/o/acme/p/shop')).body, /\/definition"/);
   assert.equal((await viewer.form('/o/acme/p/shop/definition', { workspace: 'other' })).statusCode, 403);
   assert.equal((await viewer.store.project('acme', 'shop'))!.definitionWorkspace, 'default');
+});
+
+const KEY = Buffer.alloc(32, 3);
+const ORG_TOKEN = `dit_${'b'.repeat(43)}`;
+
+test("an admin stores the organization's DI Definition criteria token: sealed, never shown again, replaced and removed", async () => {
+  const d = fakeDefinition({});
+  const s = await as({ acme: ['admin'] }, { ...d, tokenKey: KEY });
+  const before = await s.page('/o/acme');
+  assert.match(before.body, /<h2 class="dis-frame__title">DI Definition criteria token<\/h2>/);
+  assert.match(before.body, /No token/);
+  assert.match(before.body, /action="\/o\/acme\/definition-token"[^>]*>.*name="token" type="password"/s);
+  assert.doesNotMatch(before.body, /Remove token/);
+
+  for (const bad of ['', 'abc', `dit_${'b'.repeat(10)}`, `dit_${'b'.repeat(43)}<`, `qit_${'b'.repeat(43)}`]) {
+    const res = await s.form('/o/acme/definition-token', { token: bad });
+    assert.equal(res.statusCode, 400, bad);
+    assert.match(res.body, /That is not a DI Definition organization token/);
+  }
+  assert.equal(await s.store.definitionToken('acme'), null);
+  assert.equal((await s.form('/o/acme/definition-token', { token: ORG_TOKEN }, 'https://evil.example')).statusCode, 403);
+
+  const ok = await s.form('/o/acme/definition-token', { token: ` ${ORG_TOKEN} ` });
+  assert.deepEqual([ok.statusCode, ok.headers.location], [303, '/o/acme#definition']);
+  const stored = (await s.store.definitionToken('acme'))!;
+  assert.ok(!stored.sealed.includes(ORG_TOKEN));
+  assert.equal(open(KEY, 'acme', stored.sealed), ORG_TOKEN);
+  assert.deepEqual(d.forgot, ['acme']);
+  const after = await s.page('/o/acme');
+  assert.match(after.body, /Token stored/);
+  assert.match(after.body, /Replace token/);
+  assert.match(after.body, /Remove token/);
+  assert.ok(!after.body.includes(ORG_TOKEN.slice(4)), 'the token is never shown');
+
+  const other = `dit_${'c'.repeat(43)}`;
+  assert.equal((await s.form('/o/acme/definition-token', { token: other })).statusCode, 303);
+  assert.equal(open(KEY, 'acme', (await s.store.definitionToken('acme'))!.sealed), other);
+  const removed = await s.form('/o/acme/definition-token/remove', {});
+  assert.deepEqual([removed.statusCode, removed.headers.location], [303, '/o/acme#definition']);
+  assert.equal(await s.store.definitionToken('acme'), null);
+  assert.deepEqual(d.forgot, ['acme', 'acme', 'acme']);
+});
+
+test('only an admin stores or removes the token; others see its state; without the key or DI Definition nothing is stored', async () => {
+  const d = fakeDefinition({});
+  const editor = await as({ acme: ['editor'] }, { ...d, tokenKey: KEY });
+  await editor.store.setDefinitionToken('acme', 'v1.x.y.z', 'Ola Admin', new Date('2026-12-20T10:00:00Z'));
+  const page = await editor.page('/o/acme');
+  assert.match(page.body, /Token stored/);
+  assert.match(page.body, /Stored by Ola Admin/);
+  assert.match(page.body, /An admin of DI Quality in acme stores the token/);
+  assert.doesNotMatch(page.body, /definition-token"/);
+  assert.equal((await editor.form('/o/acme/definition-token', { token: ORG_TOKEN })).statusCode, 403);
+  assert.equal((await editor.form('/o/acme/definition-token/remove', {})).statusCode, 403);
+  assert.equal((await editor.store.definitionToken('acme'))!.sealed, 'v1.x.y.z');
+
+  const noKey = await as({ acme: ['admin'] }, d);
+  assert.match((await noKey.page('/o/acme')).body, /has not set QUALITY_TOKEN_KEY/);
+  const refused = await noKey.form('/o/acme/definition-token', { token: ORG_TOKEN });
+  assert.equal(refused.statusCode, 409);
+  assert.equal(await noKey.store.definitionToken('acme'), null);
+
+  const none = await as({ acme: ['admin'] }, { tokenKey: KEY });
+  assert.doesNotMatch((await none.page('/o/acme')).body, /DI Definition criteria token/);
+  assert.equal((await none.form('/o/acme/definition-token', { token: ORG_TOKEN })).statusCode, 404);
+
+  // Another of the person's organizations: the offer to switch first; one without a role: not there.
+  const outsider = await as({ acme: ['admin'], globex: ['viewer'] }, { ...d, tokenKey: KEY });
+  for (const path of ['/o/globex/definition-token', '/o/globex/definition-token/remove', '/o/initech/definition-token']) {
+    assert.equal((await outsider.form(path, { token: ORG_TOKEN })).statusCode, path.includes('globex') ? 409 : 404, path);
+  }
+  assert.equal(await outsider.store.definitionToken('globex'), null);
+});
+
+test("a story whose organization's token DI Definition refused says so and leads to the organization's page", async () => {
+  const d = fakeDefinition({ 'acme default PAY-124': { state: 'refused', reason: 'x' } });
+  const s = await as({ acme: ['editor'] }, d);
+  const t = await withToken(s);
+  await send(s.app, t, upload({ id: 'ex-1' }));
+  const story = await s.page('/o/acme/p/shop/s/PAY-124');
+  assert.equal(story.statusCode, 200);
+  assert.match(story.body, /DI Definition refused the organization's token/);
+  assert.match(story.body, /href="\/o\/acme#definition"/);
 });

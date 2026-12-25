@@ -34,6 +34,12 @@ export interface Config {
    */
   modelClientId: string;
   modelClientSecret: string | null;
+  /**
+   * The key that seals each organization's DI Definition criteria token in the database (QUALITY_TOKEN_KEY, optional,
+   * 32 bytes in base64). Without it no organization can store a token and stories are read with the service account,
+   * which DI Definition answers only for its suite organization.
+   */
+  tokenKey: Buffer | null;
   /** Version reported by GET /health. */
   version: string;
 }
@@ -86,6 +92,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
   }
   const modelClientId = env.SUITE_MODEL_CLIENT_ID?.trim() || 'di-quality-model';
   if (!/^[a-z][a-z0-9-]{1,40}$/.test(modelClientId)) throw new ConfigError('SUITE_MODEL_CLIENT_ID must be a suite client id');
+  const keyText = env.QUALITY_TOKEN_KEY?.trim();
+  const tokenKey = keyText ? Buffer.from(keyText, 'base64') : null;
+  if (keyText && (tokenKey!.length !== 32 || !/^[A-Za-z0-9+/]+={0,2}$/.test(keyText))) {
+    throw new ConfigError('QUALITY_TOKEN_KEY must be 32 bytes in base64 (openssl rand -base64 32)');
+  }
   return {
     port,
     host: env.HOST?.trim() || '127.0.0.1',
@@ -101,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.0.
     definitionUrl,
     modelClientId,
     modelClientSecret: env.SUITE_MODEL_CLIENT_SECRET?.trim() || null,
+    tokenKey,
     version,
   };
 }

@@ -98,6 +98,18 @@ Rekomendacje 1–3 przedstawione właścicielowi 2026-12-24; przyjęcie tego PR-
    `qa` z kroku 5. Strona „Get started” podaje nowe polecenie zamiast `QA_QUALITY_ORG`. Test: nagłówek niczego nie
    zmienia. Potem `qa` przestaje go wysyłać.
 
+7. **Token kryteriów organizacji** (decyzja 6 planu `docs/plan-wielodostepnosc.md` w `dbqm45/ci_for_sdlc`). Admin
+   DI Quality w organizacji wkleja na jej stronie (`/o/<org>`, sekcja „DI Definition criteria token”) token kryteriów
+   wystawiony w DI Definition (Settings → Organization tokens, zakres `criteria`, `dit_…`). Usługa trzyma go w tabeli
+   `definition_tokens` (migracja 005), zaszyfrowany AES-256-GCM kluczem `QUALITY_TOKEN_KEY`, z organizacją jako danymi
+   powiązanymi, i nigdy go nie pokazuje ani nie loguje. Strona historyjki pyta DI Definition tym tokenem, a organizacja
+   bez tokenu kontem usługowym, jak dotąd. 401 albo 403 na token organizacji to stan „refused”: strona mówi, że trzeba
+   wystawić nowy. Bez `QUALITY_TOKEN_KEY` formularz mówi, że operator go nie ustawił, a reszta działa jak dziś.
+   - Zrobione 2026-12-25: `src/quality/sealed.ts`, `definitionSource({ organizationToken })`, trasy
+     `POST /o/:org/definition-token` i `…/remove` (tylko admin, token formularza, origin); testy w `definition.test.ts`,
+     `projects-web.test.ts`, `db.test.ts`, `config.test.ts`, test izolacji z tokenem w obu organizacjach i strona
+     `definition-token-admin` w `browser-test/`.
+
 Kroki 2 i 3 nie zależą od innych. Krok 4 korzysta z testu z kroku 2.
 
 ## Migracja 004: próba i wycofanie
@@ -124,11 +136,11 @@ Kroki 2 i 3 nie zależą od innych. Krok 4 korzysta z testu z kroku 2.
   jednej mógłby go użyć u drugiej. Zrobione w kroku 8e planu modelu (`docs/plan-model-wielu-firm.md` w
   `dbqm45/di-identity`): DI Quality prosi o token z zakresem `model-gateway-<alias>` organizacji żądania, z odbiorcą
   `di-model-gateway:<alias>`; organizacja bez zakresu nie dostaje tokenu. Zalecenie `app_key` zostaje do kroku 8f.
-- **DI Definition:** `GET /api/suite/criteria` odpowiada tylko dla `CI_SUITE_ORGANIZATION` (punkt 4 planu pilotu). Druga
-  organizacja widzi do tego czasu wyniki z tagów, bez treści kryteriów. Po zmianie trasa ma dalej sprawdzać, że
-  przestrzeń należy do podanej organizacji.
-- **di-deploy i di-contract (sesja DI Release Control):** po wydaniach `DI_QUALITY_TAG` i wpis w `suite.yaml`. Bez nowych
-  zmiennych.
+- **DI Definition:** konto usługowe czyta kryteria tylko w `CI_SUITE_ORGANIZATION`. Inna organizacja ma własny token
+  kryteriów (krok 6 w `dbqm45/ci_for_sdlc`, PR 195), który trasa przyjmuje tylko dla jego organizacji; tu krok 7. Bez
+  tokenu druga organizacja widzi wyniki z tagów, bez treści kryteriów.
+- **di-deploy i di-contract (sesja DI Release Control):** po wydaniach `DI_QUALITY_TAG` i wpis w `suite.yaml`. Od
+  kroku 7 także `QUALITY_TOKEN_KEY` w `env/quality.env`, losowany przez `scripts/init.sh`.
 
 ## Czego nie robi
 

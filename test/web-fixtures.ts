@@ -13,7 +13,7 @@ export const perOrg = (orgs: Record<string, string[]>) =>
   Object.fromEntries(Object.entries(orgs).map(([o, roles]) => [o, { resource_access: { [AUDIENCE]: { roles } } }]));
 
 /** A fake identity service: discovery and the token endpoint; the access token it hands out is `accessToken`. */
-export function setup(over: { accessToken?: string; tokenStatus?: number; apps?: SuiteAppsList | null; now?: () => number; publicUrl?: string; definition?: DefinitionSource } = {}) {
+export function setup(over: { accessToken?: string; tokenStatus?: number; apps?: SuiteAppsList | null; now?: () => number; publicUrl?: string; definition?: DefinitionSource; tokenKey?: Buffer | null } = {}) {
   const calls: { url: string; body?: string }[] = [];
   const fetchImpl = (async (url: string | URL, init: RequestInit = {}) => {
     const u = String(url);
@@ -37,6 +37,7 @@ export function setup(over: { accessToken?: string; tokenStatus?: number; apps?:
       issuer: ISSUER, clientId: AUDIENCE, clientSecret: 'client-secret', publicUrl: over.publicUrl ?? PUBLIC, sessions, fetchImpl, store, retentionDays: 90, now: over.now,
       suiteApps: { forPerson: async (org, sub) => { askedApps.push(`${org} ${sub}`); return over.apps === undefined ? null : over.apps; } },
       definition: over.definition,
+      tokenKey: over.tokenKey,
     },
     api: { store, publicUrl: over.publicUrl ?? PUBLIC, now: over.now },
   });

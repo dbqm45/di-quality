@@ -80,6 +80,13 @@ export type RunFileName = 'results.json' | 'report.html' | 'junit.xml';
 
 export class ConflictError extends Error {}
 
+/** An organization's DI Definition criteria token as stored: sealed (src/quality/sealed.ts), never the value. */
+export interface StoredDefinitionToken {
+  sealed: string;
+  setBy: string;
+  setAt: Date;
+}
+
 export interface QualityStore {
   projects(organization: string): Promise<Project[]>;
   project(organization: string, slug: string): Promise<Project | null>;
@@ -113,6 +120,12 @@ export interface QualityStore {
   storyRuns(projectId: number, key: string, limit: number): Promise<Run[]>;
   /** Per environment and criterion of a story, the newest run that names it (environment, then AC-n by number). */
   storyCoverage(projectId: number, key: string): Promise<CriterionCoverage[]>;
+  /** The organization's sealed DI Definition criteria token, or null. */
+  definitionToken(organization: string): Promise<StoredDefinitionToken | null>;
+  /** Stores (or replaces) the organization's sealed token. */
+  setDefinitionToken(organization: string, sealed: string, by: string, now: Date): Promise<void>;
+  /** Removes it; false when there was none. */
+  removeDefinitionToken(organization: string): Promise<boolean>;
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -149,6 +162,7 @@ export function memoryQualityStore() {
     const last = own.map((e) => e.uploadedAt.getTime()).sort((a, b) => b - a)[0];
     return { ...p, executions: own.length, lastUploadAt: last === undefined ? null : new Date(last) };
   };
+  const definitionTokens = new Map<string, StoredDefinitionToken>();
   const strip = ({ projectId: _p, hash: _h, ...t }: (typeof tokens)[number]): UploadToken => t;
   const store: QualityStore & { executions: MemoryExecution[] } = {
     executions,
@@ -247,6 +261,16 @@ export function memoryQualityStore() {
         }
       }
       return removed;
+    },
+    async definitionToken(organization) {
+      const t = definitionTokens.get(organization);
+      return t ? { ...t } : null;
+    },
+    async setDefinitionToken(organization, sealed, by, now) {
+      definitionTokens.set(organization, { sealed, setBy: by, setAt: now });
+    },
+    async removeDefinitionToken(organization) {
+      return definitionTokens.delete(organization);
     },
     async setDefinitionWorkspace(projectId, workspace, by, now) {
       const p = projects.find((x) => x.id === projectId);
@@ -523,6 +547,20 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
         await c.query("DELETE FROM project_events WHERE at < $1 AND kind = 'execution_received'", [before]);
         return rowCount ?? 0;
       });
+    },
+    async definitionToken(organization) {
+      const { rows } = await pool.query<{ sealed: string; set_by: string; set_at: Date }>('SELECT sealed, set_by, set_at FROM definition_tokens WHERE organization = $1', [organization]);
+      return rows[0] ? { sealed: rows[0].sealed, setBy: rows[0].set_by, setAt: rows[0].set_at } : null;
+    },
+    async setDefinitionToken(organization, sealed, by, now) {
+      await pool.query(
+        'INSERT INTO definition_tokens (organization, sealed, set_by, set_at) VALUES ($1, $2, $3, $4) ON CONFLICT (organization) DO UPDATE SET sealed = $2, set_by = $3, set_at = $4',
+        [organization, sealed, by, now],
+      );
+    },
+    async removeDefinitionToken(organization) {
+      const { rowCount } = await pool.query('DELETE FROM definition_tokens WHERE organization = $1', [organization]);
+      return (rowCount ?? 0) > 0;
     },
     async setDefinitionWorkspace(projectId, workspace, by, now) {
       await inTransaction(pool, async (c) => {

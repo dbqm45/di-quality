@@ -44,3 +44,12 @@ test("DEFINITION_URL is optional and must be DI Definition's https origin", () =
     assert.throws(() => loadConfig({ ...env, DEFINITION_URL: bad }), /DEFINITION_URL/, bad);
   }
 });
+
+test('QUALITY_TOKEN_KEY is optional and must be 32 bytes in base64; its value is never in an error', () => {
+  assert.equal(loadConfig(env).tokenKey, null);
+  const key = Buffer.alloc(32, 9).toString('base64');
+  assert.deepEqual(loadConfig({ ...env, QUALITY_TOKEN_KEY: ` ${key} ` }).tokenKey, Buffer.alloc(32, 9));
+  for (const bad of [Buffer.alloc(16, 9).toString('base64'), Buffer.alloc(33, 9).toString('base64'), 'not base64 at all!', `${key}%`]) {
+    assert.throws(() => loadConfig({ ...env, QUALITY_TOKEN_KEY: bad }), (e: unknown) => e instanceof ConfigError && /QUALITY_TOKEN_KEY/.test(e.message) && !e.message.includes(bad), bad);
+  }
+});

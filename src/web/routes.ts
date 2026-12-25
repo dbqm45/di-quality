@@ -6,7 +6,8 @@ import { ConflictError, type QualityStore, type RunFileName } from '../quality/s
 import { DEFAULT_TOKEN_DAYS, IDENTIFIER, KEY, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_DAYS, newUploadToken, projectProblem, runDetails } from '../quality/model.ts';
 import { DEFINITION_WORKSPACE, type DefinitionSource } from '../quality/definition.ts';
 import { storyCoverage } from '../quality/coverage.ts';
-import { ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, switchPage, type RunsList } from './pages.ts';
+import { seal } from '../quality/sealed.ts';
+import { DEFINITION_TOKEN, ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, switchPage, type RunsList } from './pages.ts';
 import { currentOrg, type Session, type SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
@@ -44,6 +45,8 @@ export interface WebInput {
   suiteApps?: SuiteAppsSource;
   /** A story's acceptance criteria from DI Definition; without it a story page shows the tags' results alone. */
   definition?: DefinitionSource;
+  /** QUALITY_TOKEN_KEY: seals each organization's DI Definition criteria token; without it none can be stored. */
+  tokenKey?: Buffer | null;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -306,11 +309,45 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     return page({ session: ctx.session, org: ctx.org, section: 'projects', apps, trail }, body);
   };
 
+  /** The organization's DI Definition token as its page shows it; undefined without DI Definition. */
+  const definitionView = async (org: string, problem?: string) => {
+    if (!input.definition) return undefined;
+    const stored = await input.store.definitionToken(org);
+    return { canStore: !!input.tokenKey, token: stored ? { setBy: stored.setBy, setAt: stored.setAt } : null, problem };
+  };
+
+  const orgPage = async (ctx: { session: Session; org: string; roles: string[] }, reply: FastifyReply, status = 200, tokenProblem?: string) => {
+    const [projects, definition] = await Promise.all([input.store.projects(ctx.org), definitionView(ctx.org, tokenProblem)]);
+    return html(reply, status, await shell(ctx, projectsBody({ org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, projects, definition })));
+  };
+
   app.get('/o/:org', async (request, reply) => {
     const ctx = await inOrg(request, reply);
     if (!ctx) return reply;
-    const projects = await input.store.projects(ctx.org);
-    return html(reply, 200, await shell(ctx, projectsBody({ org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, projects })));
+    return orgPage(ctx, reply);
+  });
+
+  // The organization's own DI Definition criteria token (step 7 of docs/plan-wielodostepnosc.md): an admin stores,
+  // replaces or removes it; it is sealed with QUALITY_TOKEN_KEY and never shown or logged.
+  app.post('/o/:org/definition-token', async (request, reply) => {
+    const ctx = await changeBy(request, reply, 'admin');
+    if (!ctx) return reply;
+    if (!input.definition) return html(reply, 404, refusal('DI Definition is not connected to this service.'));
+    if (!input.tokenKey) return orgPage(ctx, reply, 409, 'The operator has not set QUALITY_TOKEN_KEY, so no token can be stored.');
+    const token = field(request, 'token').trim();
+    if (!DEFINITION_TOKEN.test(token)) return orgPage(ctx, reply, 400, 'That is not a DI Definition organization token: it starts with dit_.');
+    await input.store.setDefinitionToken(ctx.org, seal(input.tokenKey, ctx.org, token), ctx.session.name, new Date(now()));
+    input.definition.forget?.(ctx.org);
+    return reply.redirect(`/o/${ctx.org}#definition`, 303);
+  });
+
+  app.post('/o/:org/definition-token/remove', async (request, reply) => {
+    const ctx = await changeBy(request, reply, 'admin');
+    if (!ctx) return reply;
+    if (!input.definition) return html(reply, 404, refusal('DI Definition is not connected to this service.'));
+    await input.store.removeDefinitionToken(ctx.org);
+    input.definition.forget?.(ctx.org);
+    return reply.redirect(`/o/${ctx.org}#definition`, 303);
   });
 
   app.post('/o/:org/projects', async (request, reply) => {
