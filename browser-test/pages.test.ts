@@ -70,12 +70,12 @@ before(async () => {
   await t.store.revokeToken(shop.id, old.id, 'Ola Nowak', now);
   const grant = (await t.store.tokenGrant(ci.hash, now))!;
   const u = parseUpload(upload({ project: 'shop-web' }));
-  await t.store.saveExecution(grant, u.record, u.files, u.criteria, now);
+  await t.store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, now);
   // A second run in another environment, whose failure is one long word: the run page must wrap it.
   const long = upload({ id: 'ex-20261214-0002', project: 'shop-web', environment: 'prod', finished: '2026-12-14T12:00:00Z', tags: ['PAY-124:AC-1', 'PAY-124:AC-2', 'PAY-126:AC-1'] });
   long.results.results[1]!.failure!.message = `AssertionError:${'x'.repeat(400)}`;
   const v = parseUpload(long);
-  await t.store.saveExecution(grant, v.record, v.files, v.criteria, now);
+  await t.store.saveExecution(grant, v.record, v.files, v.criteria, v.cases, now);
   // Projects without runs show their Get started guide: one without a token, one with.
   await t.store.createProject({ organization: 'acme', slug: 'shop-api', name: 'Shop API', createdBy: 'Ola Nowak' }, now);
   const mobile = await t.store.createProject({ organization: 'acme', slug: 'shop-mobile', name: 'Shop mobile', createdBy: 'Ola Nowak' }, now);
