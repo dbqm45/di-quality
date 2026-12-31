@@ -37,6 +37,14 @@ Wysyłkę z `qa test` i `qa rerun` (`QA_QUALITY_URL`, `QA_QUALITY_TOKEN`) daje
 `tests.completed` do DI Decision; od 0.2.5 bez `QA_QUALITY_TOKEN` wysyła przebieg w imieniu osoby zalogowanej przez
 `qa login`.
 
+Zaufanie do testów w suicie (DV8, [plan](https://github.com/dbqm45/pdi/blob/main/docs/plan-dv8-zaufanie-do-testow.md)):
+od `qa` 0.3.4 listę `flaky` z odpowiedzi na wysyłkę `qa` przenosi do `tests.completed` jako `failures[].flaky: true`
+(kontrakt 0.47.0) i wypisuje linię `quality: known flaky …`; DI Decision od `sha-9101742` pokazuje przy wyniku testów na
+bramce „Known flaky” z odnośnikiem do strony przypadku tutaj (`/o/<org>/p/<projekt>/t/<przypadek>`, adres z
+`report_url`). Bez odpowiedzi DI Quality pola nie ma. Test regresji po incydencie dostaje tag `@INC-n` jak tag
+historyjki; `qa` wpisuje klucz do `items`, a DI Decision uznaje incydent za pokryty po wyniku `passed` z tym kluczem.
+DI Quality incydentów nie przechowuje (decyzja 7 planu).
+
 ## Uruchomienie lokalne
 
 Potrzebny jest Postgres i lokalna usługa tożsamości (`dbqm45/di-identity`, realm `suite` na porcie 8180) z klientem
@@ -73,5 +81,7 @@ uruchomienia usługi osobno na jednej maszynie.
 - Tokenów wysyłki nie da się przedłużyć: po wygaśnięciu tworzy się nowy (dlatego brak opcji „nigdy”).
 - Logowanie w toku (stan i weryfikator PKCE) trzyma w pamięci procesu: usługa działa w jednej instancji; restart
   w trakcie logowania wymaga ponownego kliknięcia „Sign in”.
+- Niestabilnych testów nie wyłącza, nie powtarza i nie usuwa, a niestabilność nie blokuje bramki w DI Decision:
+  „Test trust” tylko pokazuje dowody i propozycje (DV8, decyzja 6; blokowanie po zebraniu danych).
 - Nie odbiera zdarzeń suity: przyjmowanie podpisanych zdarzeń z szablonu usunięto, bo DI Quality nie ma ich jeszcze
   w kontrakcie jako odbiorca; wróci, gdy będzie potrzebne.
