@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.2.1] - 2026-12-31
+
+### Added
+
+- **trust:** keep test case results and mark known flaky tests (#16)
+
 ## [0.2.0] - 2026-12-25
 
 ### Breaking
