@@ -239,7 +239,7 @@ test("a run's page: its facts, its test cases with what failed, the criteria it 
   const body = upload({ id: 'ex-1' }, { context: { repo: 'acme/shop', commit: 'abc1234', change: 'CHG-12', items: ['PAY-125'], started_by: { name: 'Ola <b>Nowak</b>', id: 's-1', kind: 'human' } } });
   body.results.source.scenario = 'Log in <img src=x>';
   const u = parseUpload(body);
-  await s.store.saveExecution(grant, u.record, u.files, u.criteria, new Date());
+  await s.store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, new Date());
   const page = await s.page('/o/acme/p/shop/e/ex-1');
   assert.equal(page.statusCode, 200);
   assert.equal(page.headers['content-security-policy'], PAGE_CSP);
@@ -297,7 +297,7 @@ test("another organization's runs and reports are 404, even with the same projec
   const other = await s.store.createProject({ organization: 'globex', slug: 'shop', name: 'Shop', createdBy: 'x' }, new Date());
   const { parseUpload } = await import('../src/quality/model.ts');
   const u = parseUpload(upload({ id: 'ex-1' }));
-  await s.store.saveExecution({ tokenId: 0, label: 'CI', project: { id: other.id, organization: 'globex', slug: 'shop' } }, u.record, u.files, u.criteria, new Date());
+  await s.store.saveExecution({ tokenId: 0, label: 'CI', project: { id: other.id, organization: 'globex', slug: 'shop' } }, u.record, u.files, u.criteria, u.cases, new Date());
   for (const path of ['', '/e/ex-1', '/e/ex-1/report.html', '/e/ex-1/results.json', '/e/ex-1/junit.xml']) {
     assert.equal((await s.page(`/o/globex/p/shop${path}`)).statusCode, 404, `globex${path}`);
   }

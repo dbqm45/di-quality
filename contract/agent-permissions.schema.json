@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/agent-permissions.schema.json",
+  "title": "Macierz uprawnień agentów organizacji (kontrakt suity 0.47.0)",
+  "description": "AN16 (plan [`plan-an16-uprawnienia-agentow.md`](https://github.com/dbqm45/pdi/blob/main/docs/plan-an16-uprawnienia-agentow.md), decyzje 1–8 z 2026-12-30): co agent może zrobić w każdym systemie organizacji — agent → system → poziom. Właścicielem jest usługa tożsamości suity (DI Identity, przy podmiotach agentów); zmienia ją tylko człowiek z rolą admin w organizacji, a aplikacje i fabryka czytają ją jako ten plik (fabryka zapisuje kopię w `.tf/config/permissions.yaml` przy `tf update`). Słownik działań jest ten sam co `action.kind` i `action.target.system` w `agent-audit-event`. Poziomy rosną: `none` < `read` < `propose` < `execute`. Jak liczy się poziom agenta w systemie: wpis w wierszu agenta; bez niego wpis w wierszu `*`; bez niego `read`. Agent bez własnego wiersza bierze wiersz `*`. Organizacja bez macierzy (404 w usłudze tożsamości, brak kopii w fabryce) działa jak przed AN16. Macierz tylko zaostrza: nie zdejmuje zgód ani blokad, których wymaga polityka repozytorium (`autonomy.operations` fabryki). Unikalność nazw agentów sprawdza `tools/check_contract.py` (`permissions_problems`), bo JSON Schema jej nie wyraża.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "organization",
+    "updated_at",
+    "updated_by",
+    "agents"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Wersja kontraktu, według której zapisano macierz."
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji w usłudze tożsamości suity (jak w `service-catalog`)."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy macierz ostatnio zmieniono (UTC)."
+    },
+    "updated_by": {
+      "$ref": "#/$defs/person",
+      "description": "Człowiek, który ostatnio zmienił macierz (admin organizacji; agent nigdy, DI4)."
+    },
+    "agents": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/agent"
+      },
+      "description": "Wiersze macierzy; nazwy unikalne, najwyżej jeden wiersz `*`. Pusta lista = każdy agent ma `read` w każdym systemie."
+    }
+  },
+  "$defs": {
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Osoba: nazwa do wyświetlenia i, gdy jest, `sub` w usłudze tożsamości suity. Bez e-maila (DI3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "none",
+        "read",
+        "propose",
+        "execute"
+      ],
+      "description": "`none` — nic, także odczyt; `read` — odczyt; `propose` — szkic, gałąź albo pull request, które działają dopiero po zgodzie człowieka; `execute` — zmiana, która działa bez dalszej zgody (scalenie, wdrożenie, zapis w systemie)."
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "systems"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string",
+          "pattern": "^(\\*|[a-z0-9][a-z0-9._:-]{0,119})$",
+          "description": "Nazwa agenta w organizacji, ta sama co `agent.name` w dzienniku agentów (persona albo typ subagenta, np. `kuba-backend`); porównywana bez wielkości liter. `*` — każdy agent bez własnego wiersza. Klient `agent-<persona>-<organizacja>` w usłudze tożsamości pasuje do wiersza po personie, ale wiersz nie wymaga klienta."
+        },
+        "owner": {
+          "$ref": "#/$defs/person",
+          "description": "Człowiek odpowiedzialny za agenta (DI4), jeśli usługa tożsamości go zna; nie przy wierszu `*`."
+        },
+        "systems": {
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/level"
+          },
+          "description": "System → poziom. Nazwy jak `action.target.system` w dzienniku agentów, małymi literami: `repo` (kod w repozytorium), `github`, `jira`, `slack`, `di-decision`, `di-release`, `di-definition`, `di-quality`, nazwa serwera MCP, `prod` (polecenia przeciw środowisku produkcyjnemu: wdrożenie, infrastruktura, zmiany w bazie). Lista nie jest zamknięta; nowy system nie wymaga nowej wersji kontraktu."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Dlaczego tak, jednym zdaniem; bez danych osobowych i sekretów."
+        }
+      },
+      "if": {
+        "properties": {
+          "agent": {
+            "const": "*"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "owner"
+          ]
+        }
+      }
+    }
+  }
+}

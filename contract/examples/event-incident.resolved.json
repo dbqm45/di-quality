@@ -1,0 +1,33 @@
+{
+  "id": "evt-incident.resolved",
+  "type": "incident.resolved",
+  "occurred_at": "2026-12-19T10:03:00Z",
+  "source": "pdi",
+  "contract_version": "0.47.0",
+  "payload": {
+    "incident": "INC-3",
+    "source_id": "alertmanager:9f2c41d07b",
+    "title": "Document upload fails with 502 for all users",
+    "severity": "sev2",
+    "opened_at": "2026-12-19T09:12:00Z",
+    "detected_at": "2026-12-19T09:08:00Z",
+    "detected_by": {
+      "kind": "monitor",
+      "tool": "alertmanager"
+    },
+    "services": [
+      "document-processing"
+    ],
+    "environment": "prod",
+    "deployment": {
+      "service": "document-processing",
+      "version": "2.14.0",
+      "deployed_at": "2026-12-19T08:55:00Z"
+    },
+    "change": "CHG-12",
+    "url": "https://alerts.example.com/alerts/9f2c41d07b",
+    "resolved_at": "2026-12-19T10:03:00Z",
+    "response": "rollback",
+    "report": "incidents/INC-3.md"
+  }
+}

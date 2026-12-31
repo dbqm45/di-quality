@@ -1,0 +1,51 @@
+{
+  "organization": "ck-global",
+  "base_url": "https://llm.ck-global.example.com",
+  "auth": "app_key",
+  "protocol": "anthropic",
+  "default_model": "delivery-default",
+  "fast_model": "delivery-fast",
+  "listing": {
+    "at": "2026-12-18T09:12:00Z",
+    "outcome": "listed",
+    "protocol": "anthropic",
+    "models": [
+      "delivery-default",
+      "delivery-fast",
+      "claude-opus-5-5",
+      "claude-haiku-5-5"
+    ],
+    "via": "di-definition"
+  },
+  "checks": [
+    {
+      "model": "delivery-default",
+      "at": "2026-12-18T09:14:00Z",
+      "outcome": "passed",
+      "latency_ms": 2140,
+      "answered_by": "claude-opus-5-5",
+      "via": "di-definition",
+      "by": {
+        "name": "Ola Nowak",
+        "id": "4f1c2a7e-0b1d-4c8e-9a51-2d3e4f5a6b7c"
+      }
+    },
+    {
+      "model": "delivery-fast",
+      "at": "2026-12-18T09:15:00Z",
+      "outcome": "failed",
+      "reason": "no_structured_output",
+      "latency_ms": 900,
+      "via": "di-definition",
+      "by": {
+        "name": "Ola Nowak",
+        "id": "4f1c2a7e-0b1d-4c8e-9a51-2d3e4f5a6b7c"
+      }
+    }
+  ],
+  "updated_at": "2026-12-18T09:13:00Z",
+  "updated_by": {
+    "name": "Ola Nowak",
+    "id": "4f1c2a7e-0b1d-4c8e-9a51-2d3e4f5a6b7c"
+  }
+}

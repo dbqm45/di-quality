@@ -1,0 +1,48 @@
+{
+  "contract_version": "0.47.0",
+  "organization": "ck-global",
+  "updated_at": "2026-12-30T14:20:00Z",
+  "updated_by": {
+    "name": "Marek",
+    "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+  },
+  "agents": [
+    {
+      "agent": "*",
+      "systems": {
+        "repo": "propose",
+        "github": "read",
+        "jira": "read",
+        "prod": "none"
+      },
+      "note": "Każdy agent bez własnego wiersza: kod tylko przez pull request, nic na produkcji."
+    },
+    {
+      "agent": "jan",
+      "owner": {
+        "name": "Marek",
+        "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+      },
+      "systems": {
+        "repo": "propose",
+        "github": "propose",
+        "jira": "propose",
+        "di-decision": "read"
+      },
+      "note": "Backend: pull requesty i komentarze w Jira, decyzje tylko czyta."
+    },
+    {
+      "agent": "marek-devops",
+      "owner": {
+        "name": "Ola",
+        "id": "5d7b9f1a-2c4e-4a6b-8d0f-1e3a5c7b9d2f"
+      },
+      "systems": {
+        "repo": "propose",
+        "github": "execute",
+        "prod": "read"
+      },
+      "note": "Może uruchamiać workflowy w GitHubie; produkcję tylko czyta."
+    }
+  ]
+}

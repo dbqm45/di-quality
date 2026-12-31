@@ -3,14 +3,14 @@
   "type": "tests.completed",
   "occurred_at": "2026-12-01T09:30:00Z",
   "source": "di-quality",
-  "contract_version": "0.38.0",
+  "contract_version": "0.47.0",
   "payload": {
     "execution_id": "20261201-093000-1a2b3c",
     "outcome": "failed",
     "counts": {
       "total": 24,
-      "passed": 22,
-      "failed": 1,
+      "passed": 21,
+      "failed": 2,
       "skipped": 1,
       "errored": 0
     },
@@ -34,6 +34,12 @@
         "test": "checkout.retry-shows-failure-state",
         "classification": "assertion",
         "message": "Expected the failure screen after the third retry; the spinner stayed."
+      },
+      {
+        "test": "search.suggestions-appear",
+        "classification": "assertion",
+        "message": "Expected 5 suggestions within 2 s; got 0.",
+        "flaky": true
       }
     ],
     "mocked": [

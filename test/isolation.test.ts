@@ -349,7 +349,7 @@ test('with one organization everything works without naming it', { skip }, async
     for (const bearer of [token, cli]) {
       const sent = await send(s.app, bearer, runOf(ACME, 'ex-again'));
       assert.ok([200, 201].includes(sent.statusCode));
-      assert.deepEqual(sent.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-again` });
+      assert.deepEqual(sent.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-again`, flaky: [] });
       const model = await s.app.inject({ url: '/api/v1/model', headers: { authorization: `Bearer ${bearer}` } });
       assert.equal(model.json().connection.organization, 'acme');
     }

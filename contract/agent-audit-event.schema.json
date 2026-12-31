@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/agent-audit-event.schema.json",
+  "title": "Wpis dziennika działań agenta (kontrakt suity 0.47.0)",
+  "description": "AN15 (plan budowy suity §3c), T7 planu programu: jedno działanie agenta — który agent, czyj, jakim modelem, jakim narzędziem, co zmienił i kto to zatwierdził. Wpis jest wierszem eksportu (JSON Lines): fabryka (tf) zapisuje go z hooków obok lokalnych `.tf/logs/`, a DI Decision przyjmuje eksport; DI AI Registry przejmie dziennik, gdy powstanie (R3). Wpis nie niesie treści: żadnego promptu, odpowiedzi modelu, zawartości pliku, polecenia powłoki ani sekretu — tylko nazwy, ścieżki i krótkie streszczenie. `id` czyni zapis idempotentnym: powtórzony wpis odbiorca pomija.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "id",
+    "at",
+    "organization",
+    "agent",
+    "action",
+    "outcome"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Wersja kontraktu, według której zapisano wpis."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$",
+      "description": "Stały identyfikator wpisu (np. UUID) nadany przez nadawcę."
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy działanie się odbyło (UTC)."
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji w usłudze tożsamości suity."
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "owner"
+      ],
+      "description": "Agent i człowiek, który za niego odpowiada (DI4: nie ma agenta bez właściciela).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nazwa persony albo agenta, np. `marek-devops`."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "`sub` agenta w usłudze tożsamości suity; brak, dopóki agent nie ma tam konta."
+        },
+        "owner": {
+          "$ref": "#/$defs/person",
+          "description": "Właściciel agenta."
+        }
+      }
+    },
+    "ai_system": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Wpis inwentarza (`ai-inventory`, `$defs.ai_system.id`), którego to działanie dotyczy."
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answered"
+      ],
+      "properties": {
+        "answered": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Model, który faktycznie odpowiedział, tak jak go nazwał dostawca albo gateway organizacji (DS5)."
+        },
+        "requested": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Model albo alias, o który prosił agent, gdy inny niż `answered`."
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "tool"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "read",
+            "propose",
+            "execute"
+          ],
+          "description": "Jak w macierzy uprawnień agentów (AN16): `read` — odczyt; `propose` — szkic, gałąź albo pull request do decyzji człowieka; `execute` — zmiana, która działa bez dalszej zgody (scalenie, wdrożenie, zapis w systemie)."
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Narzędzie agenta, np. `Edit`, `Bash`, `mcp:github.create_pull_request`."
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Na czym agent działał.",
+          "properties": {
+            "system": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "System, np. `github`, `jira`, `repo`, `di-decision`."
+            },
+            "repo": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+            },
+            "paths": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "description": "Ścieżki plików względem korzenia repozytorium; najwyżej 50, liczba wszystkich w `files`."
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Ile plików działanie zmieniło albo przeczytało."
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Wynik albo miejsce: commit, adres pull requesta, `DEC-n`."
+            }
+          }
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Jedno zdanie, co agent zrobił; bez treści plików i poleceń."
+        }
+      }
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "done",
+        "failed",
+        "denied"
+      ],
+      "description": "`denied`: zabezpieczenie (hook, uprawnienie, bramka) nie pozwoliło na działanie — też jest wpisem."
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "via"
+      ],
+      "description": "Kto zatwierdził działanie. Brak pola: nikt, bo poziom autonomii na to pozwalał (`autonomy`) albo działanie tego nie wymagało (`read`).",
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/person"
+        },
+        "via": {
+          "type": "string",
+          "enum": [
+            "gate",
+            "review",
+            "decision",
+            "prompt"
+          ],
+          "description": "`gate` — bramka DI Decision; `review` — przegląd pull requesta; `decision` — zapisana decyzja; `prompt` — zgoda w sesji agenta."
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Bramka, adres przeglądu albo `DEC-n`."
+        }
+      }
+    },
+    "autonomy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level"
+      ],
+      "description": "Poziom autonomii, na którym działał agent (DA1, DA2: `autonomy`).",
+      "properties": {
+        "decision_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+    "change": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Zmiana (`CHG-n`), w ramach której agent działał."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Przebieg z `run.started` i `run.finished`."
+    },
+    "cost_usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Osoba: nazwa do wyświetlenia i, gdy jest, `sub` w usłudze tożsamości suity. Bez e-maila (DI3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    }
+  }
+}

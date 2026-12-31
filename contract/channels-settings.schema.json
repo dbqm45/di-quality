@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/channels-settings.schema.json",
-  "title": "Ustawienia kanałów DI Channels (kontrakt suity 0.38.0)",
-  "description": "Zasady powiadomień w komunikatorze (AC4): godziny ciszy, zatwierdzający zapasowy, obserwowane kanały i propozycje. Właścicielem jest DI Channels (plik na wolumenie); konsola suity czyta je i zmienia przez GET i PUT /api/suite/channels-settings?organization=<alias> i nie trzyma kopii. Korzeń to ustawienia (`$defs.settings`); `$defs.state` to odpowiedź na GET i PUT, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary DI Channels–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu aplikacja tych tras nie ma (404). Pole ustawione w środowisku aplikacji wygrywa i konsola go nie zmienia.",
+  "title": "Ustawienia kanałów DI Channels (kontrakt suity 0.47.0)",
+  "description": "Zasady powiadomień w komunikatorze (AC4): godziny ciszy, zatwierdzający zapasowy, obserwowane kanały i propozycje. Właścicielem jest DI Channels (plik na wolumenie); konsola suity czyta je i zmienia przez GET i PUT /api/suite/channels-settings?organization=<alias> i nie trzyma kopii. Korzeń to ustawienia (`$defs.settings`); `$defs.state` to odpowiedź na GET i PUT, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary DI Channels–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu aplikacja tych tras nie ma (404). Pole ustawione w środowisku aplikacji wygrywa i konsola go nie zmienia. Od 0.43.0 konsola podłącza i odłącza przestrzeń Slacka organizacji (decyzje 1 i 2 planu wielu organizacji DI Channels): POST /api/suite/slack-install?organization=<alias> z treścią `$defs.install_request` daje `$defs.install` (adres instalacji w Slacku, ważny 10 minut, jednorazowy), a DELETE tej samej ścieżki z pustą treścią odłącza przestrzeń podłączoną z konsoli (204; 409 dla przestrzeni ze środowiska aplikacji, 404 bez przestrzeni). Podpis jak dla GET i PUT. POST: 409 z `error`, gdy aplikacja nie ma ustawionej instalacji OAuth; organizacja może jeszcze nie być obsługiwana.",
   "$ref": "#/$defs/settings",
   "$defs": {
     "settings": {
@@ -189,6 +189,22 @@
                 "pattern": "^[a-z][a-z:.]{1,40}$"
               },
               "description": "Uprawnienia z manifestu aplikacji, których token nie ma (ponowna instalacja je doda)."
+            },
+            "source": {
+              "enum": [
+                "env",
+                "console"
+              ],
+              "description": "Skąd przestrzeń: `env` = token ze środowiska aplikacji (organizacja domyślna; konsola jej nie odłącza), `console` = podłączona z konsoli. Brak = aplikacja nie mówi (przed 0.43.0)."
+            },
+            "connected_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Kiedy przestrzeń podłączono z konsoli (tylko `source: console`)."
+            },
+            "connected_by": {
+              "$ref": "#/$defs/person",
+              "description": "Kto podłączył przestrzeń z konsoli (tylko `source: console`)."
             }
           }
         },
@@ -257,6 +273,46 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        }
+      }
+    },
+    "install_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by"
+      ],
+      "description": "Treść POST /api/suite/slack-install: kto z konsoli podłącza przestrzeń (administrator organizacji; konsola to sprawdza).",
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/person"
+        }
+      }
+    },
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization",
+        "install_url",
+        "expires_at"
+      ],
+      "description": "Odpowiedź na POST /api/suite/slack-install: konsola otwiera `install_url` w przeglądarce osoby. Slack wraca do aplikacji, która zapisuje przestrzeń dla tej organizacji, odmawia przestrzeni innej organizacji i pokazuje stronę z wynikiem.",
+      "properties": {
+        "organization": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "install_url": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^https://slack\\.com/oauth/v2/authorize\\?",
+          "description": "Adres autoryzacji Slacka z jednorazowym `state` (HMAC, związany z organizacją i osobą)."
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Do kiedy adres działa (10 minut)."
         }
       }
     }
