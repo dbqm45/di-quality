@@ -20,6 +20,12 @@ test('without a session the start page offers the suite sign-in, in the suite lo
   assert.match(res.body, /href="\/login"/);
   assert.ok(res.body.includes(`href="${STYLESHEET}"`));
   assert.doesNotMatch(res.body, /<script|style=/);
+  // The tab icon is DI Quality's mark from this service, so no browser asks for /favicon.ico and gets a 404.
+  const icon = /<link rel="icon" href="([^"]+)" type="image\/svg\+xml">/.exec(res.body)?.[1];
+  assert.equal(icon, '/assets/mark-di-quality.svg');
+  const mark = await app.inject({ url: icon });
+  assert.equal(mark.statusCode, 200);
+  assert.match(String(mark.headers['content-type']), /^image\/svg\+xml/);
   assert.equal((await app.inject({ url: '/o/acme' })).headers.location, '/');
 });
 

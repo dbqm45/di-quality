@@ -45,7 +45,7 @@ const appTile = (clientId: string, name: string, size: '' | ' dis-mark-tile--lg'
 };
 
 const head = (title: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><link rel="stylesheet" href="${STYLESHEET}"></head>`;
+<title>${escape(title)}</title><link rel="icon" href="/assets/mark-${APP_ID}.svg" type="image/svg+xml"><link rel="stylesheet" href="${STYLESHEET}"></head>`;
 
 /** The highest of DI Quality's roles in a list, as a word for the sidebar. */
 export const roleLabel = (roles: string[]): string => {
