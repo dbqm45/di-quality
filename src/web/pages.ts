@@ -1,7 +1,9 @@
 import { ICON_SHAPES, STYLESHEET, markOf } from './assets.ts';
 import { DEFAULT_TOKEN_DAYS, MAX_ACTIVE_TOKENS, MAX_PROJECT_NAME, MAX_TOKEN_LABEL, TOKEN_DAYS } from '../quality/model.ts';
 import type { CaseRow, CriterionResult, RunDetails } from '../quality/model.ts';
-import type { Project, ProjectEvent, Run, StorySummary, UploadToken } from '../quality/store.ts';
+import type { Project, ProjectEvent, Run, StorySummary, TrustIgnore, UploadToken } from '../quality/store.ts';
+import { MAX_IGNORE_REASON, TRUST_WINDOW_DAYS, proposalSubject } from '../quality/trust.ts';
+import type { CaseObservation, FlakyCase, SlowCase, TrustFigures, WasteProposal } from '../quality/trust.ts';
 import type { CoverageCell, StoryCoverage } from '../quality/coverage.ts';
 import type { StoryLookup } from '../quality/definition.ts';
 import type { Session } from './sessions.ts';
@@ -45,7 +47,7 @@ const appTile = (clientId: string, name: string, size: '' | ' dis-mark-tile--lg'
 };
 
 const head = (title: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><link rel="stylesheet" href="${STYLESHEET}"></head>`;
+<title>${escape(title)}</title><link rel="icon" href="/assets/mark-${APP_ID}.svg" type="image/svg+xml"><link rel="stylesheet" href="${STYLESHEET}"></head>`;
 
 /** The highest of DI Quality's roles in a list, as a word for the sidebar. */
 export const roleLabel = (roles: string[]): string => {
@@ -281,6 +283,8 @@ const EVENT_TEXT: Record<ProjectEvent['kind'], string> = {
   token_revoked: 'revoked the upload token',
   execution_received: 'sent the run',
   definition_workspace_set: 'set the DI Definition workspace to',
+  proposal_ignored: 'ignored the proposal for',
+  proposal_restored: 'listed again the proposal for',
 };
 
 /** A token's state as a pill: working, expiring within 30 days, expired or revoked. */
@@ -448,7 +452,7 @@ QA_QUALITY_TOKEN=${escape(v.created.value)}</code></pre></div></div>`
   return `<h1 class="dis-h1">${escape(v.project.name)}</h1>
 <p class="dis-lead">Project id <span class="dis-mono">${escape(v.project.slug)}</span> · created by ${escape(v.project.createdBy)} on ${escape(day(v.project.createdAt))}</p>
 ${problemBanner(v.problem)}${created}
-${v.project.executions ? '' : projectGuide(v, working)}
+${v.project.executions ? `<div class="dq-actions"><a class="dis-btn" href="${base}/trust">Test trust</a></div>` : projectGuide(v, working)}
 <div class="dis-cards">
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Runs received</span><span class="dis-stat__value">${v.project.executions}</span><span class="dis-stat__note">kept ${v.retentionDays} days; the newest per environment stays</span></div></section>
 <section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">Last run received</span><span class="dis-stat__value dq-stat-text">${v.project.lastUploadAt ? escape(day(v.project.lastUploadAt)) : 'None yet'}</span><span class="dis-stat__note">${v.project.lastUploadAt ? escape(when(v.project.lastUploadAt)) : 'set up a token below'}</span></div></section>
@@ -476,7 +480,7 @@ export interface RunView {
   files: { junit: boolean; report: boolean };
 }
 
-const caseRow = (c: CaseRow) => `<tr><td>${outcome(c.status)}</td><td>${escape(c.name)}<br><span class="dis-muted dis-mono dq-small">${escape(c.id)}</span>${
+const caseRow = (base: string) => (c: CaseRow) => `<tr><td>${outcome(c.status)}</td><td>${escape(c.name)}<br><a class="dis-mono dq-small" href="${base}/t/${encodeURIComponent(c.id)}">${escape(c.id)}</a>${
   c.failure ? `<div class="dq-failure"><span class="dis-mono dq-small">${escape(c.failure.classification)}</span> ${escape(c.failure.message)}</div>` : ''}</td><td>${escape(duration(c.durationMs))}</td></tr>`;
 
 /** One run: what was tested, its test cases with their failures, the acceptance criteria they cover, its files. */
@@ -501,7 +505,7 @@ export function runBody(v: RunView): string {
     ? `<div class="dis-banner dis-banner--problem" role="status"><span class="dis-attn__icon dis-attn__icon--problem">${svg(ICONS.problem)}</span><div class="dis-banner__text"><div class="dis-banner__title">The run itself failed (${escape(v.details.failure.classification)})</div><div>${escape(v.details.failure.message)}</div></div></div>`
     : '';
   const cases = v.details.cases.length
-    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Test cases"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Test case</th><th scope="col">Duration</th></tr></thead><tbody>${v.details.cases.map(caseRow).join('')}</tbody></table></div>`
+    ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Test cases"><table class="dis-table"><thead><tr><th scope="col">Outcome</th><th scope="col">Test case</th><th scope="col">Duration</th></tr></thead><tbody>${v.details.cases.map(caseRow(base)).join('')}</tbody></table></div>`
     : '<p class="dis-muted">The run has no test cases.</p>';
   const criteria = v.criteria.length
     ? `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="Acceptance criteria"><table class="dis-table"><thead><tr><th scope="col">Story</th><th scope="col">Criterion</th><th scope="col">Test case</th><th scope="col">Outcome</th></tr></thead><tbody>${
@@ -586,6 +590,129 @@ ${banner}
 <section class="dis-frame"><div class="dis-frame__head"><h2 class="dis-frame__title">Runs naming ${escape(v.key)}</h2><span class="dis-muted">latest 20</span></div>
 <div class="dis-card dis-card--pad-lg">${runs}</div></section>
 <p><a href="${base}">← All runs of ${escape(v.project.name)}</a></p>`;
+}
+
+const short = (text: string, n = 12) => escape(text.length > n ? text.slice(0, n) : text);
+const percent = (part: number, whole: number) => (whole ? `${Math.round((100 * part) / whole)}%` : '—');
+const scroll = (label: string, headRow: string, rows: string) =>
+  `<div class="dis-scroll dq-scroll" tabindex="0" role="region" aria-label="${label}"><table class="dis-table"><thead><tr>${headRow}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const th = (labels: string[]) => labels.map((l) => `<th scope="col">${l}</th>`).join('');
+const frame = (title: string, note: string, inner: string, id = '') =>
+  `<section class="dis-frame"${id ? ` id="${id}"` : ''}><div class="dis-frame__head"><h2 class="dis-frame__title">${title}</h2>${note ? `<span class="dis-muted">${note}</span>` : ''}</div>
+<div class="dis-card dis-card--pad-lg">${inner}</div></section>`;
+const runLink = (base: string, runId: string, at: Date) => `<a href="${base}/e/${encodeURIComponent(runId)}">${escape(when(at))}</a>`;
+const caseLink = (base: string, testCase: string) => `<a class="dis-mono dq-break" href="${base}/t/${encodeURIComponent(testCase)}">${escape(testCase)}</a>`;
+const failureText = (f: { status: string; classification: string | null }) => `${outcome(f.status)}${f.classification && (f.status === 'failed' || f.status === 'error') ? ` <span class="dis-mono dq-small">${escape(f.classification)}</span>` : ''}`;
+
+/** The evidence of a flaky mark: the two runs, on the same commit and steps, one passing and one failing. */
+function flakyRows(base: string, flaky: FlakyCase[], withCase: boolean): string {
+  return flaky.map((f) => `<tr>${withCase ? `<td>${caseLink(base, f.testCase)}</td>` : ''}<td>${escape(f.environment)}</td><td><span class="dis-mono" title="${escape(f.commit)}">${short(f.commit)}</span></td>
+<td>${outcome('passed')}<br>${runLink(base, f.passed.runId, f.passed.at)}</td><td>${failureText(f.failed)}<br>${runLink(base, f.failed.runId, f.failed.at)}</td></tr>`).join('');
+}
+
+export interface TrustView {
+  org: string;
+  csrf: string;
+  roles: string[];
+  project: Project;
+  figures: TrustFigures[];
+  flaky: FlakyCase[];
+  /** Proposals nobody ignored. */
+  proposals: WasteProposal[];
+  /** Ignored proposals, each with the proposal it still is, or null when the rule no longer proposes it. */
+  ignored: { ignore: TrustIgnore; proposal: WasteProposal | null }[];
+  slowest: SlowCase[];
+  problem?: string;
+}
+
+const proposalText = (base: string, p: WasteProposal) => p.kind === 'always_cancelled'
+  ? `${caseLink(base, p.testCase)}<div class="dis-muted dq-small">Cancelled in all ${p.runs} of its runs: it never reached a result.</div>`
+  : `${p.testCases.map((t) => caseLink(base, t)).join('<br>')}<div class="dis-muted dq-small">The same steps and parameters under ${p.testCases.length} names (steps <span class="dis-mono" title="${escape(p.stepsHash)}">${short(p.stepsHash, 19)}</span>).</div>`;
+const ignoredSubject = (base: string, i: TrustIgnore) => i.kind === 'always_cancelled'
+  ? caseLink(base, i.subject)
+  : `<span class="dis-mono dq-break">${escape(i.subject)}</span><div class="dis-muted dq-small">test cases with these steps</div>`;
+
+/** A project's test trust over the window: figures per environment, flaky test cases with evidence, proposals, cost. */
+export function trustBody(v: TrustView): string {
+  const base = `/o/${escape(v.org)}/p/${escape(v.project.slug)}`;
+  const editor = canEdit(v.roles);
+  const figureRows = v.figures.map((f) => `<tr><th scope="row" class="dq-rowhead"><a href="${base}?env=${encodeURIComponent(f.environment)}">${escape(f.environment)}</a></th><td>${f.runs}</td>
+<td>${f.reliableRuns} <span class="dis-muted">(${percent(f.reliableRuns, f.runs)})</span></td><td>${f.flakyCases ? pill('waiting', String(f.flakyCases)) : '0'}</td>
+<td>${f.failuresByClass.length ? f.failuresByClass.map((c) => `<span class="dis-mono dq-small">${escape(c.classification)}</span> ${c.count}`).join('<br>') : '—'}</td>
+<td>${f.cancelledCases} <span class="dis-muted">of ${f.cases} (${percent(f.cancelledCases, f.cases)})</span></td></tr>`).join('');
+  const figures = v.figures.length
+    ? scroll('Figures by environment', th(['Environment', 'Runs', 'Reliable results', 'Flaky test cases', 'Failures by class', 'Cancelled test cases']), figureRows)
+    : `<p class="dis-muted">No runs in the last ${TRUST_WINDOW_DAYS} days.</p>`;
+  const flaky = v.flaky.length
+    ? scroll('Flaky test cases', th(['Test case', 'Environment', 'Commit', 'Passed', 'Failed']), flakyRows(base, v.flaky, true))
+    : `<p class="dis-muted">No test case both passed and failed on the same commit, environment and steps in the last ${TRUST_WINDOW_DAYS} days.</p>`;
+  const reasonField = (id: string) => `<div class="dis-field"><label class="dis-label" for="${id}">Reason</label><input class="dis-input" id="${id}" name="reason" type="text" required maxlength="${MAX_IGNORE_REASON}"></div>`;
+  const proposalRows = v.proposals.map((p, i) => `<tr><td>${p.kind === 'always_cancelled' ? 'Never reaches a result' : 'Duplicate'}</td><td>${proposalText(base, p)}</td>${editor
+    ? `<td><form method="post" action="${base}/trust/ignore" class="dq-form dq-row">${csrfField(v.csrf)}<input type="hidden" name="kind" value="${p.kind}"><input type="hidden" name="subject" value="${escape(proposalSubject(p))}">
+${reasonField(`reason-${i}`)}<div class="dis-field dq-row__end"><button type="submit" class="dis-btn dis-btn--sm">Ignore</button></div></form></td>` : ''}</tr>`).join('');
+  const proposals = v.proposals.length
+    ? scroll('Proposals', th(['Rule', 'Test cases', ...(editor ? ['<span class="dis-sr">Ignore</span>'] : [])]), proposalRows)
+    : '<p class="dis-muted">No proposals: no test case was cancelled in all of at least 5 runs, and no two test cases share their steps.</p>';
+  const ignoredRows = v.ignored.map(({ ignore: i, proposal }) => `<tr><td>${ignoredSubject(base, i)}${proposal ? '' : `<div class="dis-muted dq-small">No longer proposed.</div>`}</td><td>${escape(i.reason)}</td><td>${escape(i.ignoredBy)}<br><span class="dis-muted dq-small">${escape(when(i.ignoredAt))}</span></td>${editor
+    ? `<td><form method="post" action="${base}/trust/restore" class="dq-inline">${csrfField(v.csrf)}<input type="hidden" name="kind" value="${i.kind}"><input type="hidden" name="subject" value="${escape(i.subject)}"><button type="submit" class="dis-btn dis-btn--sm">List again</button></form></td>` : ''}</tr>`).join('');
+  const ignored = v.ignored.length
+    ? frame('Ignored proposals', String(v.ignored.length), scroll('Ignored proposals', th(['Proposal', 'Reason', 'Ignored by', ...(editor ? ['<span class="dis-sr">Actions</span>'] : [])]), ignoredRows))
+    : '';
+  const slowest = v.slowest.length
+    ? scroll('Slowest test cases that never failed', th(['Test case', 'Runs', 'Median duration']), v.slowest.map((c) => `<tr><td>${caseLink(base, c.testCase)}</td><td>${c.runs}</td><td>${escape(duration(c.medianMs))}</td></tr>`).join(''))
+    : '<p class="dis-muted">No test case passed with a known duration in the window.</p>';
+  return `<h1 class="dis-h1">Test trust</h1>
+<p class="dis-lead">${escape(v.project.name)} · runs of the last ${TRUST_WINDOW_DAYS} days · figures, not a score</p>
+${problemBanner(v.problem)}
+<p class="dis-hint">Each figure comes from the runs behind it, per environment; nothing here measures people. A test case is flaky when, with the same steps, it both passed and failed on the same commit in the same environment; a failure classed <code>environment_error</code> or <code>dependency_error</code> does not count, and a run without a commit proves nothing.</p>
+${frame('By environment', 'reliable: passed, or failed with a failure the environment is not to blame for', figures)}
+${frame('Flaky test cases', `${v.flaky.length}`, flaky)}
+${frame('Proposals: tests that may be redundant', 'proposals only: DI Quality never disables or removes a test', proposals, 'proposals')}
+${ignored}
+${frame('Slowest test cases that never failed', 'cost, not a verdict: never failing does not prove a test is not needed', slowest)}
+<p><a href="${base}">← All runs of ${escape(v.project.name)}</a></p>`;
+}
+
+export const CASE_RUNS_SHOWN = 50;
+
+export interface TestCaseView {
+  org: string;
+  project: Project;
+  testCase: string;
+  now: Date;
+  /** The test case in the runs still kept, newest first. */
+  observations: CaseObservation[];
+  flaky: FlakyCase[];
+}
+
+/** One test case over the runs still kept: what it gave, where and on which commit, and its flaky marks with evidence. */
+export function testCaseBody(v: TestCaseView): string {
+  const base = `/o/${escape(v.org)}/p/${escape(v.project.slug)}`;
+  const since = new Date(v.now.getTime() - TRUST_WINDOW_DAYS * 86_400_000);
+  const recent = v.observations.filter((o) => o.uploadedAt >= since);
+  const count = (pick: (o: CaseObservation) => boolean) => recent.filter(pick).length;
+  const lastFailure = v.observations.find((o) => o.status === 'failed' || o.status === 'error');
+  const stat = (label: string, value: string, note: string, text = false) =>
+    `<section class="dis-frame"><div class="dis-card dis-stat"><span class="dis-stat__label">${label}</span><span class="dis-stat__value${text ? ' dq-stat-text' : ''}">${value}</span><span class="dis-stat__note">${note}</span></div></section>`;
+  const flaky = v.flaky.length
+    ? `<div class="dis-banner dis-banner--waiting" role="status"><span class="dis-attn__icon dis-attn__icon--waiting">${svg(ICONS.waiting)}</span><div class="dis-banner__text"><div class="dis-banner__title">Flaky in ${v.flaky.map((f) => escape(f.environment)).join(', ')}</div><div>It both passed and failed on the same commit with the same steps; the runs are below.</div></div></div>
+${scroll('Flaky marks', th(['Environment', 'Commit', 'Passed', 'Failed']), flakyRows(base, v.flaky, false))}`
+    : `<p class="dis-muted">Not flaky: in the last ${TRUST_WINDOW_DAYS} days it never both passed and failed on the same commit, environment and steps.</p>`;
+  const rows = v.observations.slice(0, CASE_RUNS_SHOWN).map((o) => `<tr><td>${failureText(o)}</td><td>${escape(o.environment)}</td><td>${o.commit ? `<span class="dis-mono" title="${escape(o.commit)}">${short(o.commit)}</span>` : '—'}</td>
+<td>${o.stepsHash ? `<span class="dis-mono" title="${escape(o.stepsHash)}">${short(o.stepsHash, 19)}</span>` : '—'}</td><td>${escape(duration(o.durationMs))}</td><td>${runLink(base, o.runId, o.uploadedAt)}</td></tr>`).join('');
+  const runs = v.observations.length
+    ? scroll('Runs of the test case', th(['Result', 'Environment', 'Commit', 'Steps', 'Duration', 'Run']), rows)
+    : '<p class="dis-muted">No run still kept has this test case.</p>';
+  return `<h1 class="dis-h1 dq-break">${escape(v.testCase)}</h1>
+<p class="dis-lead">Test case of ${escape(v.project.name)} · <a href="${base}/trust">Test trust</a></p>
+<div class="dis-cards">
+${stat('Runs', String(recent.length), `last ${TRUST_WINDOW_DAYS} days`)}
+${stat('Passed', String(count((o) => o.status === 'passed')), `failed ${count((o) => o.status === 'failed' || o.status === 'error')} · cancelled ${count((o) => o.status === 'cancelled')}`)}
+${stat('Last failure', lastFailure ? escape(day(lastFailure.uploadedAt)) : 'None', lastFailure ? `${escape(lastFailure.classification ?? lastFailure.status)} · <a href="${base}/e/${encodeURIComponent(lastFailure.runId)}">the run</a>` : 'in the runs still kept', true)}
+</div>
+${frame('Flaky', '', flaky)}
+${frame('Runs', `newest first${v.observations.length > CASE_RUNS_SHOWN ? `, latest ${CASE_RUNS_SHOWN}` : ''}`, runs)}
+<p><a href="${base}/trust">← Test trust of ${escape(v.project.name)}</a></p>`;
 }
 
 function solo(title: string, inner: string): string {

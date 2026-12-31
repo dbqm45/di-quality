@@ -48,6 +48,10 @@ const ROUTES: Record<string, 'data' | 'no organization data'> = {
   'GET /o/:org/p/:slug/e/:id/junit.xml': 'data',
   'GET /o/:org/p/:slug/s/:key': 'data',
   'POST /o/:org/p/:slug/definition': 'data',
+  'GET /o/:org/p/:slug/trust': 'data',
+  'GET /o/:org/p/:slug/t/:case': 'data',
+  'POST /o/:org/p/:slug/trust/ignore': 'data',
+  'POST /o/:org/p/:slug/trust/restore': 'data',
   'POST /o/:org/p/:slug/tokens': 'data',
   'POST /o/:org/p/:slug/tokens/:id/revoke': 'data',
   'POST /o/:org/p/:slug/delete': 'data',
@@ -166,6 +170,8 @@ async function fill(s: Service, side: Side) {
   const { id: tokenId } = await s.store.createToken(project.id, { hash, label: `CI ${side.mark}`, createdBy: `Admin ${side.mark}`, expiresAt: new Date(Date.now() + 86_400_000) }, new Date());
   for (const id of ['ex-same', side.run]) assert.equal((await send(s.app, value, runOf(side, id))).statusCode, 201);
   assert.equal((await send(s.app, cliToken({ [side.org]: ['editor'] }, `Editor ${side.mark}`), runOf(side, 'ex-person', side.project))).statusCode, 201);
+  // An ignored proposal (DV8): another organization may neither list it again nor see its reason.
+  await s.store.ignoreProposal(project.id, { kind: 'always_cancelled', subject: `case-${side.mark}`, reason: `Reason ${side.mark}`, ignoredBy: `Admin ${side.mark}` }, new Date());
   return { admin, token: value, tokenId };
 }
 
@@ -174,7 +180,7 @@ async function everythingOf(pool: pg.Pool, org: string) {
   const out: Record<string, unknown[]> = {};
   out.projects = (await pool.query('SELECT to_jsonb(p) AS row FROM projects p WHERE organization = $1 ORDER BY id', [org])).rows;
   out.definition_tokens = (await pool.query('SELECT to_jsonb(t) AS row FROM definition_tokens t WHERE organization = $1', [org])).rows;
-  for (const table of ['upload_tokens', 'executions', 'execution_files', 'criterion_results', 'project_events']) {
+  for (const table of ['upload_tokens', 'executions', 'execution_files', 'criterion_results', 'project_events', 'test_results', 'trust_ignores']) {
     out[table] = (await pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t WHERE project_id IN (SELECT id FROM projects WHERE organization = $1) ORDER BY to_jsonb(t)::text`, [org])).rows;
   }
   return out;
@@ -220,6 +226,13 @@ function attempts(s: Service, me: Side, other: Side, person: Awaited<ReturnType<
     ]),
     ...get(`${p}/s/:key`, 'read a story', `${o}/p/shop/s/${other.story}`),
     ...get(`${p}/s/:key`, "read the other's story under one's own project", `${mine}/s/${other.story}`),
+    ...get(`${p}/trust`, 'read the test trust', `${o}/p/shop/trust`),
+    ...get(`${p}/trust`, "read the test trust of a project only the other has, under one's own organization", `/o/${me.org}/p/${other.project}/trust`),
+    ...get(`${p}/t/:case`, 'read a test case', `${o}/p/shop/t/case-${other.mark}`),
+    ...get(`${p}/t/:case`, "read the other's test case under one's own project", `${mine}/t/case-${other.mark}`),
+    form(`${p}/trust/ignore`, 'ignore a proposal', `${o}/p/shop/trust/ignore`, { kind: 'always_cancelled', subject: `case-${other.mark}`, reason: 'Planted' }),
+    form(`${p}/trust/restore`, 'list an ignored proposal again', `${o}/p/shop/trust/restore`, { kind: 'always_cancelled', subject: `case-${other.mark}` }),
+    form(`${p}/trust/restore`, "list the other's ignored proposal again under one's own project", `${mine}/trust/restore`, { kind: 'always_cancelled', subject: `case-${other.mark}` }),
     form('/organization', 'switch to the other organization', '/organization', { organization: other.org, next: `${o}/p/shop` }),
     form('/o/:org/projects', 'create a project', `${o}/projects`, { name: 'Planted', slug: 'planted' }),
     form('/o/:org/definition-token', 'store a DI Definition token', `${o}/definition-token`, { token: `dit_${'p'.repeat(43)}` }),

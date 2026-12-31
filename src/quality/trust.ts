@@ -60,6 +60,14 @@ export type WasteProposal =
   | { kind: 'always_cancelled'; testCase: string; runs: number }
   | { kind: 'duplicate'; testCases: string[]; stepsHash: string };
 
+export type ProposalKind = WasteProposal['kind'];
+export const PROPOSAL_KINDS: readonly ProposalKind[] = ['always_cancelled', 'duplicate'];
+/** The longest reason an editor may give for ignoring a proposal. */
+export const MAX_IGNORE_REASON = 200;
+
+/** What names a proposal while it stays the same: the test case never reaching a result, or the steps hash repeated. */
+export const proposalSubject = (p: WasteProposal): string => (p.kind === 'always_cancelled' ? p.testCase : p.stepsHash);
+
 export interface SlowCase {
   testCase: string;
   runs: number;

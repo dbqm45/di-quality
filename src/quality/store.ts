@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { MAX_ACTIVE_TOKENS, type CaseResult, type CriterionResult, type ExecutionRecord } from './model.ts';
-import type { CaseObservation, RunBrief } from './trust.ts';
+import type { CaseObservation, ProposalKind, RunBrief } from './trust.ts';
 
 /**
  * Where projects, their upload tokens and their runs live: Postgres in the service (migration 002), memory in the tests
@@ -50,7 +50,7 @@ export interface UploadToken {
 }
 
 export interface ProjectEvent {
-  kind: 'project_created' | 'token_created' | 'token_revoked' | 'execution_received' | 'definition_workspace_set';
+  kind: 'project_created' | 'token_created' | 'token_revoked' | 'execution_received' | 'definition_workspace_set' | 'proposal_ignored' | 'proposal_restored';
   actor: string;
   subject: string;
   at: Date;
@@ -81,10 +81,19 @@ export type RunFileName = 'results.json' | 'report.html' | 'junit.xml';
 
 export class ConflictError extends Error {}
 
-/** One environment and some of its test cases. */
+/** Some test cases, in one environment or in all. */
 export interface TrustScope {
-  environment: string;
+  environment?: string;
   testCases: string[];
+}
+
+/** A proposal of a redundant test that someone chose to ignore (DV8 decision 4); `subject` as proposalSubject() gives it. */
+export interface TrustIgnore {
+  kind: ProposalKind;
+  subject: string;
+  reason: string;
+  ignoredBy: string;
+  ignoredAt: Date;
 }
 
 /** An organization's DI Definition criteria token as stored: sealed (src/quality/sealed.ts), never the value. */
@@ -121,6 +130,12 @@ export interface QualityStore {
    * narrows both to one environment and the cases to some test cases (the answer to an upload).
    */
   trustData(projectId: number, since: Date, only?: TrustScope): Promise<{ runs: RunBrief[]; cases: CaseObservation[] }>;
+  /** The proposals ignored in the project, the latest first. */
+  ignores(projectId: number): Promise<TrustIgnore[]>;
+  /** Ignores a proposal (again, with the new reason, when it already was) and notes it in the project's history. */
+  ignoreProposal(projectId: number, ignore: Omit<TrustIgnore, 'ignoredAt'>, now: Date): Promise<void>;
+  /** Lists an ignored proposal again and notes it; false when it was not ignored. */
+  restoreProposal(projectId: number, kind: ProposalKind, subject: string, by: string, now: Date): Promise<boolean>;
   events(projectId: number, limit: number): Promise<ProjectEvent[]>;
   /** A project's runs, the newest finished first; `environment` narrows them. */
   runs(projectId: number, query: { environment?: string; offset: number; limit: number }): Promise<Run[]>;
@@ -183,6 +198,7 @@ export function memoryQualityStore() {
     return { ...p, executions: own.length, lastUploadAt: last === undefined ? null : new Date(last) };
   };
   const definitionTokens = new Map<string, StoredDefinitionToken>();
+  const ignored: (TrustIgnore & { projectId: number })[] = [];
   const strip = ({ projectId: _p, hash: _h, ...t }: (typeof tokens)[number]): UploadToken => t;
   const store: QualityStore & { executions: MemoryExecution[] } = {
     executions,
@@ -240,7 +256,7 @@ export function memoryQualityStore() {
       return i < 0;
     },
     async trustData(projectId, since, only) {
-      const kept = executions.filter((e) => e.projectId === projectId && e.uploadedAt >= since && (!only || e.record.environment === only.environment));
+      const kept = executions.filter((e) => e.projectId === projectId && e.uploadedAt >= since && (!only?.environment || e.record.environment === only.environment));
       const named = only && new Set(only.testCases);
       return {
         runs: kept.map((e) => ({ id: e.record.id, environment: e.record.environment, status: e.record.status, uploadedAt: e.uploadedAt })),
@@ -303,6 +319,23 @@ export function memoryQualityStore() {
     },
     async removeDefinitionToken(organization) {
       return definitionTokens.delete(organization);
+    },
+    async ignores(projectId) {
+      return ignored.filter((i) => i.projectId === projectId).sort((a, b) => b.ignoredAt.getTime() - a.ignoredAt.getTime()).map(({ projectId: _p, ...i }) => i);
+    },
+    async ignoreProposal(projectId, ignore, now) {
+      if (!projects.some((p) => p.id === projectId)) return;
+      const i = ignored.findIndex((x) => x.projectId === projectId && x.kind === ignore.kind && x.subject === ignore.subject);
+      if (i >= 0) ignored.splice(i, 1);
+      ignored.push({ projectId, ...ignore, ignoredAt: now });
+      events.push({ projectId, kind: 'proposal_ignored', actor: ignore.ignoredBy, subject: ignore.subject, at: now });
+    },
+    async restoreProposal(projectId, kind, subject, by, now) {
+      const i = ignored.findIndex((x) => x.projectId === projectId && x.kind === kind && x.subject === subject);
+      if (i < 0) return false;
+      ignored.splice(i, 1);
+      events.push({ projectId, kind: 'proposal_restored', actor: by, subject, at: now });
+      return true;
     },
     async setDefinitionWorkspace(projectId, workspace, by, now) {
       const p = projects.find((x) => x.id === projectId);
@@ -630,6 +663,32 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
     async removeDefinitionToken(organization) {
       const { rowCount } = await pool.query('DELETE FROM definition_tokens WHERE organization = $1', [organization]);
       return (rowCount ?? 0) > 0;
+    },
+    async ignores(projectId) {
+      const { rows } = await pool.query<{ kind: ProposalKind; subject: string; reason: string; ignored_by: string; ignored_at: Date }>(
+        'SELECT kind, subject, reason, ignored_by, ignored_at FROM trust_ignores WHERE project_id = $1 ORDER BY ignored_at DESC, kind, subject COLLATE "C"',
+        [projectId],
+      );
+      return rows.map((r) => ({ kind: r.kind, subject: r.subject, reason: r.reason, ignoredBy: r.ignored_by, ignoredAt: r.ignored_at }));
+    },
+    async ignoreProposal(projectId, ignore, now) {
+      await inTransaction(pool, async (c) => {
+        const { rowCount } = await c.query(
+          `INSERT INTO trust_ignores (project_id, kind, subject, reason, ignored_by, ignored_at) SELECT id, $2, $3, $4, $5, $6 FROM projects WHERE id = $1
+           ON CONFLICT (project_id, kind, subject) DO UPDATE SET reason = $4, ignored_by = $5, ignored_at = $6`,
+          [projectId, ignore.kind, ignore.subject, ignore.reason, ignore.ignoredBy, now],
+        );
+        if (!rowCount) return;
+        await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'proposal_ignored', $2, $3, $4)", [projectId, ignore.ignoredBy, ignore.subject, now]);
+      });
+    },
+    async restoreProposal(projectId, kind, subject, by, now) {
+      return inTransaction(pool, async (c) => {
+        const { rowCount } = await c.query('DELETE FROM trust_ignores WHERE project_id = $1 AND kind = $2 AND subject = $3', [projectId, kind, subject]);
+        if (!rowCount) return false;
+        await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'proposal_restored', $2, $3, $4)", [projectId, by, subject, now]);
+        return true;
+      });
     },
     async setDefinitionWorkspace(projectId, workspace, by, now) {
       await inTransaction(pool, async (c) => {
