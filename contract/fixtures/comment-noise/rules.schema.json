@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reguły filtra szumu w komentarzach zgłoszenia (fixtures/comment-noise)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "max_comments",
+    "max_comment_chars",
+    "cut_marker",
+    "case_insensitive",
+    "bot_author",
+    "ack_words",
+    "ack_max_words",
+    "status_line",
+    "status_max_chars",
+    "signature",
+    "quote_prefix",
+    "author_max_chars",
+    "reasons"
+  ],
+  "properties": {
+    "max_comments": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_comment_chars": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cut_marker": {
+      "type": "string",
+      "pattern": "\\{max\\}"
+    },
+    "case_insensitive": {
+      "const": true
+    },
+    "bot_author": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ack_words": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\sA-Z]+$"
+      }
+    },
+    "ack_max_words": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status_line": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status_max_chars": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1
+    },
+    "quote_prefix": {
+      "const": ">"
+    },
+    "author_max_chars": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reasons": {
+      "const": [
+        "bot",
+        "empty",
+        "status",
+        "ack",
+        "limit"
+      ]
+    }
+  }
+}

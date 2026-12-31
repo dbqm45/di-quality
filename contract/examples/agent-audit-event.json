@@ -1,0 +1,55 @@
+{
+  "contract_version": "0.47.0",
+  "id": "7c1e5a2f-3b9d-4e8a-b6c4-0d2f8e1a9b37",
+  "at": "2026-12-15T09:14:05Z",
+  "organization": "ck-global",
+  "agent": {
+    "name": "jan",
+    "id": "16eda11b-ba24-4683-9a20-84f41bf80056",
+    "owner": {
+      "name": "Marek",
+      "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+    }
+  },
+  "ai_system": "agent-jan",
+  "model": {
+    "answered": "claude-opus-5-5",
+    "requested": "suite-default"
+  },
+  "action": {
+    "kind": "propose",
+    "tool": "mcp:github.create_pull_request",
+    "target": {
+      "system": "github",
+      "repo": "ck-global/ev-platform",
+      "paths": [
+        "services/charging-sessions/src/tariff.ts",
+        "services/charging-sessions/test/tariff.test.ts"
+      ],
+      "files": 2,
+      "ref": "https://github.com/ck-global/ev-platform/pull/412"
+    },
+    "summary": "Otworzył pull request z poprawką zaokrąglenia taryfy i testem."
+  },
+  "outcome": "done",
+  "approval": {
+    "by": {
+      "name": "Ola",
+      "id": "5d7b9f1a-2c4e-4a6b-8d0f-1e3a5c7b9d2f"
+    },
+    "via": "gate",
+    "at": "2026-12-15T09:02:11Z",
+    "ref": "CHG-12/B4"
+  },
+  "autonomy": {
+    "decision_type": "review.light",
+    "level": 3
+  },
+  "change": "CHG-12",
+  "run": "run-CHG-12-TSK-57-1",
+  "cost_usd": 0.42,
+  "tokens": {
+    "input": 48210,
+    "output": 3120
+  }
+}

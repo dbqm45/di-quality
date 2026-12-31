@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createPool } from '../src/db/pool.ts';
-import { runMigrations } from '../src/db/migrate.ts';
+import { MIGRATIONS, runMigrations } from '../src/db/migrate.ts';
 import { parseUpload } from '../src/quality/model.ts';
 import { runRetention, runRetentionLocked, RETENTION_LOCK } from '../src/quality/retention.ts';
 import { ConflictError, memoryQualityStore, postgresQualityStore, type QualityStore } from '../src/quality/store.ts';
 import { currentOrg, postgresSessionStore } from '../src/web/sessions.ts';
-import { upload } from './quality-fixtures.ts';
+import { results, upload } from './quality-fixtures.ts';
 
 // Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it); skipped otherwise. The store's rules are run
 // on memory too, so the pages' tests and the service keep the same behaviour.
@@ -16,7 +20,7 @@ const DAY = 86_400_000;
 
 async function freshPool() {
   const pool = createPool({ databaseUrl: url!, databaseSsl: false });
-  await pool.query('DROP TABLE IF EXISTS definition_tokens, project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
+  await pool.query('DROP TABLE IF EXISTS test_results, definition_tokens, project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
   return pool;
 }
 
@@ -24,7 +28,7 @@ test('migrations apply once and sessions are kept until they expire or end', { s
   const pool = await freshPool();
   try {
     const [first, second] = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql', '005_definition_token.sql']);
+    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql', '005_definition_token.sql', '006_test_results.sql']);
     const store = postgresSessionStore(pool);
     const now = new Date();
     const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'], globex: ['editor'] }, organization: 'acme', csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
@@ -73,7 +77,7 @@ async function storeRules(store: QualityStore, count: (table: string) => Promise
 
   const save = (over: Parameters<typeof upload>[0], at: Date) => {
     const u = parseUpload(upload(over));
-    return store.saveExecution(grant, u.record, u.files, u.criteria, at);
+    return store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, at);
   };
   assert.equal(await save({ id: 'old-qa' }, t0), true);
   assert.equal(await save({ id: 'old-qa', status: 'passed' }, t0), false, 'sent again: replaced');
@@ -153,7 +157,7 @@ async function storyRules(store: QualityStore) {
   const grant = (await store.tokenGrant('cart-1', t0))!;
   const save = (over: Parameters<typeof upload>[0]) => {
     const u = parseUpload(upload({ project: 'cart', ...over }));
-    return store.saveExecution(grant, u.record, u.files, u.criteria, t0);
+    return store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, t0);
   };
   await save({ id: 'a', finished: '2026-12-01T09:00:00Z', tags: ['CART-7:AC-1', 'CART-7:AC-3'] });
   await save({ id: 'b', finished: '2026-12-02T09:00:00Z', tags: ['CART-7:AC-1'], cases: [{ id: 'cart.later', status: 'cancelled' }] });
@@ -163,7 +167,7 @@ async function storyRules(store: QualityStore) {
   assert.deepEqual((await store.stories(p.id, 10)).map((x) => [x.key, x.runs]), [['CART-7', 2], ['PAY-125', 2]]);
   // A run sent by a person (qa login): no token, their name in the history, the project's token untouched.
   const u = parseUpload(upload({ project: 'cart', id: 'c' }));
-  assert.equal(await store.saveExecution({ project: grant.project, tokenId: null, person: 'Jan Kowalski' }, u.record, u.files, u.criteria, t0), true);
+  assert.equal(await store.saveExecution({ project: grant.project, tokenId: null, person: 'Jan Kowalski' }, u.record, u.files, u.criteria, u.cases, t0), true);
   const [event] = await store.events(p.id, 1);
   assert.deepEqual([event!.kind, event!.actor, event!.subject], ['execution_received', 'Jan Kowalski', 'c']);
   assert.equal((await store.project('acme', 'cart'))!.executions, 3);
@@ -187,6 +191,7 @@ test('the Postgres store keeps the rules', { skip }, async () => {
     }
     await storyRules(store);
     await definitionTokenRules(store);
+    await trustRules(store);
   } finally {
     await pool.end();
   }
@@ -200,6 +205,7 @@ test('the memory store keeps the same rules', async () => {
   });
   await storyRules(store);
   await definitionTokenRules(store);
+  await trustRules(store);
 });
 
 /** An organization's sealed DI Definition token: one per organization, replaced in place, removed on its own. */
@@ -215,3 +221,69 @@ async function definitionTokenRules(store: QualityStore) {
   assert.equal(await store.definitionToken('acme'), null);
   assert.equal((await store.definitionToken('globex'))!.sealed, 'v1.g.g.g');
 }
+
+/** DV8: a run's test cases are kept with it, replaced when it is sent again, and read back for the trust rules. */
+async function trustRules(store: QualityStore) {
+  const t0 = new Date('2026-12-20T10:00:00.000Z');
+  const p = await store.createProject({ organization: 'acme', slug: 'trust', name: 'Trust', createdBy: 'Ola' }, t0);
+  const grant = { project: { id: p.id, organization: 'acme', slug: 'trust' }, tokenId: null, person: 'Ola' };
+  const save = (id: string, status: string, at: Date, environment = 'qa') => {
+    const u = parseUpload(upload({ project: 'trust', id, environment, cases: [{ id: 'login.ok', status, hash: 'h1', classification: status === 'failed' ? 'application_bug' : undefined, durationMs: 40 }] }));
+    return store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, at);
+  };
+  await save('t-old', 'passed', new Date(t0.getTime() - 40 * DAY));
+  await save('t-1', 'passed', t0);
+  await save('t-2', 'failed', new Date(t0.getTime() + 1000), 'prod');
+  await save('t-2', 'failed', new Date(t0.getTime() + 2000));
+  const data = await store.trustData(p.id, new Date(t0.getTime() - DAY));
+  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+  assert.deepEqual([...data.runs].sort(byId), [
+    { id: 't-1', environment: 'qa', status: 'failed', uploadedAt: t0 },
+    { id: 't-2', environment: 'qa', status: 'failed', uploadedAt: new Date(t0.getTime() + 2000) },
+  ]);
+  assert.deepEqual([...data.cases].sort((a, b) => (a.runId < b.runId ? -1 : 1)), [
+    { runId: 't-1', uploadedAt: t0, environment: 'qa', commit: 'abc1234', testCase: 'login.ok', stepsHash: 'h1', status: 'passed', classification: null, durationMs: 40 },
+    { runId: 't-2', uploadedAt: new Date(t0.getTime() + 2000), environment: 'qa', commit: 'abc1234', testCase: 'login.ok', stepsHash: 'h1', status: 'failed', classification: 'application_bug', durationMs: 40 },
+  ], 'sent again: its cases replaced, the run older than the window left out');
+  const narrow = await store.trustData(p.id, new Date(t0.getTime() - DAY), { environment: 'qa', testCases: ['other.case'] });
+  assert.equal(narrow.runs.length, 2);
+  assert.deepEqual(narrow.cases, [], 'only the named test cases');
+  assert.deepEqual((await store.trustData(p.id, new Date(t0.getTime() - DAY), { environment: 'prod', testCases: ['login.ok'] })).runs, []);
+  assert.equal((await store.run(p.id, 't-1'))!.rerunOf, null);
+}
+
+test('migration 006 fills the test cases of the runs already kept from their results.json', { skip }, async () => {
+  const pool = await freshPool();
+  const dir = mkdtempSync(join(tmpdir(), 'dq-migrations-'));
+  try {
+    for (const f of readdirSync(MIGRATIONS).filter((f) => f < '006')) cpSync(new URL(f, MIGRATIONS), join(dir, f));
+    await runMigrations(pool, pathToFileURL(`${dir}/`));
+    const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (organization, slug, name, created_by) VALUES ('acme', 'old', 'Old', 'Ola') RETURNING id");
+    const projectId = rows[0]!.id;
+    const kept = results({ id: 'ex-old', project: 'old', cases: [
+      { id: 'login.ok', status: 'passed', hash: 'sha256:aa', durationMs: 12.4 },
+      { id: 'login.bad', status: 'failed', classification: 'application_bug' },
+    ] }) as Record<string, any>;
+    kept.results.push({ test_case_id: 'Not Valid', status: 'passed' }, { test_case_id: 'login.str', status: 'passed', duration_ms: 'slow' }, 'junk');
+    kept.execution.rerun_of = 'ex-first';
+    await pool.query(
+      `INSERT INTO executions (project_id, id, status, environment, total, passed, failed, errored, skipped) VALUES ($1, 'ex-old', 'failed', 'qa', 2, 1, 1, 0, 0)`,
+      [projectId],
+    );
+    const bytes = Buffer.from(JSON.stringify(kept));
+    await pool.query("INSERT INTO execution_files (project_id, execution_id, name, bytes, sha256, size) VALUES ($1, 'ex-old', 'results.json', $2, 'x', $3)", [projectId, bytes, bytes.length]);
+    assert.deepEqual(await runMigrations(pool), ['006_test_results.sql']);
+    const { rows: cases } = await pool.query('SELECT test_case, status, classification, duration_ms, steps_hash FROM test_results ORDER BY test_case');
+    assert.deepEqual(cases, [
+      { test_case: 'login.bad', status: 'failed', classification: 'application_bug', duration_ms: '10', steps_hash: null },
+      { test_case: 'login.ok', status: 'passed', classification: null, duration_ms: '12', steps_hash: 'sha256:aa' },
+      { test_case: 'login.str', status: 'passed', classification: null, duration_ms: null, steps_hash: null },
+    ]);
+    assert.equal((await pool.query("SELECT rerun_of FROM executions WHERE id = 'ex-old'")).rows[0].rerun_of, 'ex-first');
+    await pool.query("DELETE FROM executions WHERE id = 'ex-old'");
+    assert.equal(Number((await pool.query('SELECT count(*) AS n FROM test_results')).rows[0].n), 0, 'the cases go with their run');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    await pool.end();
+  }
+});

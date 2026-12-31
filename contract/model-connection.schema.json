@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/model-connection.schema.json",
+  "title": "Połączenie organizacji z modelem (kontrakt suity 0.47.0)",
+  "description": "AN14, decyzja DS5: model dla aplikacji suity wskazuje organizacja — własny gateway albo API dostawcy; suita nie buduje bramy i nie trzyma klucza (DS2). Administrator organizacji podaje w Admin Console adres i sposób uwierzytelnienia; protokół (`openai` albo `anthropic`) suita wykrywa po `GET <base_url>/v1/models`, a model domyślny i opcjonalnie szybki administrator wybiera z odczytanej listy. Właścicielem jest usługa tożsamości (DI Identity), przy organizacji. Korzeń to połączenie (`$defs.connection`) — odpowiedź na `GET /api/suite/model-connection?organization=<alias>` tokenem konta usługowego aplikacji suity (client_credentials) z rolą `di-identity:model-connection-reader`; 404, gdy organizacja go nie ustawiła: aplikacja bierze wtedy własne zmienne środowiska. Gatewaya nigdy nie woła usługa tożsamości: listę, sprawdzenie i stan robi zawsze aplikacja, przy obu sposobach uwierzytelnienia (od 0.40.1 tak opisane; kształt bez zmian) — konsola prosi ją o listę (`GET /api/suite/model-connection/models?organization=<alias>`, odpowiedź `$defs.listing`), sprawdzenie (`POST /api/suite/model-connection/check`, treść `$defs.check_request`, odpowiedź `$defs.check`) i stan (`GET /api/suite/model-connection/status?organization=<alias>`, odpowiedź `$defs.status`); żądania podpisane X-DI-Timestamp i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary aplikacja–konsola do modelu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut, osobny sekret; bez sekretu aplikacja tych tras nie ma (404). Nigdzie klucza, tokenu, treści zapytań i odpowiedzi modelu ani e-maila; przyczyny błędów to stałe wartości `reason`.",
+  "$ref": "#/$defs/connection",
+  "$defs": {
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization",
+        "base_url",
+        "auth",
+        "protocol",
+        "default_model",
+        "fast_model",
+        "updated_at",
+        "updated_by"
+      ],
+      "description": "Połączenie organizacji z modelem, tak jak je trzyma usługa tożsamości i podaje aplikacjom. Bez klucza i żadnego innego sekretu (DS2).",
+      "properties": {
+        "organization": {
+          "$ref": "#/$defs/organization"
+        },
+        "base_url": {
+          "$ref": "#/$defs/base_url"
+        },
+        "auth": {
+          "type": "string",
+          "enum": [
+            "suite_token",
+            "app_key"
+          ],
+          "description": "Jak aplikacja uwierzytelnia się w gatewayu. `suite_token` — gateway ufa tokenom suity: aplikacja wysyła token swojego klienta modelu z usługi tożsamości (client_credentials ze `scope=model-gateway-<alias>` organizacji, do której gatewaya idzie; konto bez żadnej roli w suicie; audience `di-model-gateway:<alias>` tej organizacji i żadnego innego, wspólnego dla wszystkich organizacji odbiorcy nie ma; token bez zakresu nie ma odbiorcy gatewaya; JWT sprawdzany kluczami JWKS suity, po `azp` i po odbiorcy organizacji), nigdy tokenu swojego konta usługowego, które ma role w innych usługach. Zakres nieistniejącej organizacji daje `invalid_scope`: aplikacja nie wysyła wtedy żadnego tokenu. `app_key` — gateway przyjmuje tylko klucz, który aplikacja ma w swojej konfiguracji (jak przed 0.40.0); klucz instalacji aplikacji idzie wyłącznie do gatewaya organizacji suity (`SUITE_ORGANIZATION`), dla innej organizacji aplikacja zgłasza `no_key`; `qa --assist` wysyła klucz osoby. W obu przypadkach listę i sprawdzenie robi aplikacja na podpisane żądanie konsoli; usługa tożsamości nie woła gatewaya."
+        },
+        "protocol": {
+          "$ref": "#/$defs/protocol"
+        },
+        "default_model": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/model"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model domyślny wybrany z listy gatewaya; `null`, dopóki administrator go nie wybrał (wtedy AI w aplikacjach jest wyłączone, chyba że aplikacja ma własne zmienne środowiska)."
+        },
+        "fast_model": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/model"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opcjonalny model do drobnych zadań (np. klasyfikacja w DI Channels); `null` = aplikacja używa modelu domyślnego."
+        },
+        "listing": {
+          "$ref": "#/$defs/listing",
+          "description": "Ostatni odczyt listy modeli. Gdy wybranego modelu na niej nie ma, konsola pokazuje ostrzeżenie, a aplikacja — „AI wyłączone” zamiast cichego błędu."
+        },
+        "checks": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/check"
+          },
+          "description": "Ostatni wynik „Sprawdź model” dla modelu domyślnego i szybkiego (najwyżej jeden na model)."
+        },
+        "updated_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Czas ostatniej zmiany adresu, uwierzytelnienia albo modeli (UTC); służy do wykrycia równoległej zmiany."
+        },
+        "updated_by": {
+          "$ref": "#/$defs/person",
+          "description": "Administrator organizacji, który ją zapisał."
+        }
+      }
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji."
+    },
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,40}$",
+      "description": "Identyfikator klienta aplikacji w usłudze tożsamości suity, np. di-definition."
+    },
+    "base_url": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^(?!.*/v1$)(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]{1,5})?)(/[A-Za-z0-9._~-]+)*$",
+      "description": "Adres bazowy gatewaya organizacji albo API dostawcy, bez `/v1` na końcu (aplikacja dopisuje `/v1/models`, `/v1/messages` albo `/v1/chat/completions`): https (http tylko na localhost), bez danych logowania, zapytania, fragmentu i ukośnika na końcu, np. https://llm.example.com albo https://api.anthropic.com. Tylko adres publiczny, chyba że instalacja jawnie dopuści sieć prywatną (gateway firmowy bywa wewnętrzny); sprawdza to aplikacja przy każdym żądaniu, po rozwiązaniu nazwy, nie schemat."
+    },
+    "protocol": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "openai",
+            "anthropic"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Protokół wykryty po kształcie odpowiedzi `GET /v1/models`: `anthropic` — obiekt z `data` (wpisy `type: model`) i `has_more` (dalej `POST /v1/messages`); `openai` — obiekt `object: list` z `data` (dalej `POST /v1/chat/completions`). `null`, dopóki lista się nie udała. Administrator protokołu nie wybiera."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$",
+      "description": "Identyfikator modelu dokładnie taki, jak go podaje lista gatewaya (`id`), np. alias gatewaya `delivery-default` albo `claude-opus-5-5`; bez spacji."
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "unreachable",
+        "not_https",
+        "private_address",
+        "unauthorized",
+        "forbidden",
+        "not_found",
+        "unknown_protocol",
+        "model_not_listed",
+        "no_structured_output",
+        "invalid_answer",
+        "refused",
+        "rate_limited",
+        "timeout",
+        "no_key",
+        "other"
+      ],
+      "description": "Stała przyczyna, nigdy treść odpowiedzi gatewaya: `unreachable` — brak połączenia; `not_https` — adres bez https; `private_address` — adres w sieci prywatnej, a instalacja jej nie dopuszcza; `unauthorized` / `forbidden` — 401 / 403 gatewaya; `not_found` — brak `/v1/models`; `unknown_protocol` — lista w kształcie ani OpenAI, ani Anthropic; `model_not_listed` — modelu nie ma na liście; `no_structured_output` — model nie odpowiedział według schematu; `invalid_answer` — odpowiedź niezgodna ze schematem; `refused` — model odmówił; `rate_limited` — 429; `timeout` — przekroczony czas; `no_key` — aplikacja nie ma poświadczenia do gatewaya (klucza przy `auth: app_key`, sekretu klienta modelu przy `suite_token`); `other` — inna."
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "id"
+      ],
+      "description": "Osoba suity: nazwa do wyświetlenia i `id` = `sub` w usłudze tożsamości suity (bez e-maila, DI3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "listing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "outcome",
+        "protocol",
+        "models"
+      ],
+      "description": "Odczyt listy modeli: odpowiedź `GET <base_url>/v1/models` sprowadzona do identyfikatorów. Suita listy nie przechowuje (DS5); odczyt służy wyborowi modelu i ostrzeżeniu, że wybranego modelu już nie ma.",
+      "properties": {
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Kiedy odczytano (UTC)."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "listed",
+            "failed"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        },
+        "protocol": {
+          "$ref": "#/$defs/protocol"
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 500,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/model"
+          },
+          "description": "Identyfikatory w kolejności gatewaya; pusta przy `failed`. Nazwy do wyświetlenia, ceny i możliwości modeli nie należą do kontraktu (lista ich nie mówi, a każdy gateway podaje je inaczej)."
+        },
+        "via": {
+          "$ref": "#/$defs/app",
+          "description": "Aplikacja, która odczytała listę (przy obu sposobach uwierzytelnienia). Brak tylko w zapisach sprzed 0.40.1."
+        }
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "models": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "reason"
+          ]
+        },
+        "properties": {
+          "protocol": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "at",
+        "outcome"
+      ],
+      "description": "Wynik „Sprawdź model”: jedno małe zapytanie z odpowiedzią według schematu JSON, wysłane na polecenie administratora (koszt na koncie organizacji). Bez treści zapytania i odpowiedzi.",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Kiedy sprawdzono (UTC)."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed"
+          ],
+          "description": "`passed` — model odpowiedział według schematu; `failed` — nie (przyczyna w `reason`)."
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000,
+          "description": "Czas odpowiedzi w milisekundach."
+        },
+        "answered_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$",
+          "description": "Model, który odpowiedział, gdy gateway go podał i różni się od `model` (alias, przekierowanie, model zapasowy); jak `model.answered` w dzienniku agenta (AN15)."
+        },
+        "via": {
+          "$ref": "#/$defs/app",
+          "description": "Aplikacja, która wysłała zapytanie (przy obu sposobach uwierzytelnienia). Brak tylko w zapisach sprzed 0.40.1."
+        },
+        "by": {
+          "$ref": "#/$defs/person",
+          "description": "Administrator, który uruchomił sprawdzenie."
+        }
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "reason"
+          ]
+        }
+      }
+    },
+    "check_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "by"
+      ],
+      "description": "Treść podpisanego `POST /api/suite/model-connection/check` konsoli do aplikacji (przy `auth: suite_token` i `app_key`). Bez adresu: aplikacja bierze adres z połączenia w usłudze tożsamości, nigdy z żądania.",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "by": {
+          "$ref": "#/$defs/person"
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "source",
+        "ai",
+        "key"
+      ],
+      "description": "Stan AI w jednej aplikacji, który konsola pokazuje przy połączeniu: skąd aplikacja bierze model, czy ma klucz i czy AI działa. Bez wartości klucza.",
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/app"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "suite",
+            "env",
+            "none"
+          ],
+          "description": "`suite` — ustawienie z usługi tożsamości; `env` — własne zmienne środowiska aplikacji (organizacja nie ustawiła połączenia albo aplikacja nie umie go jeszcze użyć, DS2); `none` — aplikacja nie ma modelu."
+        },
+        "ai": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "Czy funkcje AI aplikacji działają."
+        },
+        "reason": {
+          "$ref": "#/$defs/reason",
+          "description": "Dlaczego `off`, gdy przyczyną jest połączenie (np. `model_not_listed`, `no_key`)."
+        },
+        "key": {
+          "type": "string",
+          "enum": [
+            "present",
+            "missing",
+            "not_needed"
+          ],
+          "description": "Czy aplikacja ma klucz do gatewaya w swojej konfiguracji; `not_needed` przy `auth: suite_token`."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$",
+          "description": "Model domyślny, którego aplikacja używa teraz (z `suite` albo `env`)."
+        },
+        "updated_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Wersja połączenia (`updated_at`), którą aplikacja wczytała; inna niż w usłudze tożsamości = aplikacja jeszcze jej nie odświeżyła."
+        }
+      }
+    }
+  }
+}

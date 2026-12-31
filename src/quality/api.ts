@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TokenError, rolesIn, type Identity, type Verifier } from '../auth/oidc.ts';
 import { MAX_UPLOAD_BYTES, UploadError, hashToken, isUploadToken, parseUpload } from './model.ts';
 import type { QualityStore, TokenGrant, UploadGrant } from './store.ts';
+import { knownFlaky, windowStart } from './trust.ts';
 
 /**
  * POST /api/v1/executions: `qa` sends one finished run (step Q2 of docs/plan-quality-service.pl.md in
@@ -147,9 +148,16 @@ export function executionRoutes(app: FastifyInstance, input: ApiInput): void {
       // Who started it is who signed in, whatever the body says.
       upload.record.startedBy = sender.identity.name;
     }
-    const created = await input.store.saveExecution(grant, upload.record, upload.files, upload.criteria, new Date(now()));
-    request.log.info({ project: grant.project.slug, organization: grant.project.organization, created, via: sender.kind }, 'run received');
+    const at = new Date(now());
+    const created = await input.store.saveExecution(grant, upload.record, upload.files, upload.criteria, upload.cases, at);
+    // DV8: the failed test cases of this run that earlier runs had already shown flaky (qa puts them in failures[].flaky).
+    const run = { id: upload.record.id, environment: upload.record.environment, uploadedAt: at };
+    const own = upload.cases.map((c) => ({ ...c, runId: run.id, uploadedAt: at, environment: run.environment, commit: upload.record.commit }));
+    const failed = upload.cases.filter((c) => c.status === 'failed' || c.status === 'error').map((c) => c.testCase);
+    const earlier = failed.length ? await input.store.trustData(grant.project.id, windowStart(at), { environment: run.environment, testCases: failed }) : null;
+    const flaky = earlier ? knownFlaky(run, own, earlier.cases) : [];
+    request.log.info({ project: grant.project.slug, organization: grant.project.organization, created, via: sender.kind, flaky: flaky.length }, 'run received');
     const url = `${origin}/o/${grant.project.organization}/p/${grant.project.slug}/e/${encodeURIComponent(upload.record.id)}`;
-    return reply.code(created ? 201 : 200).header('cache-control', 'no-store').send({ url });
+    return reply.code(created ? 201 : 200).header('cache-control', 'no-store').send({ url, flaky });
   });
 }

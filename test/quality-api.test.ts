@@ -20,7 +20,7 @@ test('a run sent with the project token is kept and answered with its address; s
   const s = await withToken();
   const first = await send(s.app, s.token, upload());
   assert.equal(first.statusCode, 201);
-  assert.deepEqual(first.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-20261214-0001` });
+  assert.deepEqual(first.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-20261214-0001`, flaky: [] });
   assert.equal(first.headers['cache-control'], 'no-store');
   const again = await send(s.app, s.token, upload({ status: 'passed', cases: [{ id: 'login.ok', status: 'passed' }] }));
   assert.equal(again.statusCode, 200);
@@ -101,7 +101,7 @@ test("a person signed in with qa login sends a run to their organization's proje
   const s = await withToken();
   const res = await send(s.app, personToken({ acme: ['editor'], globex: ['viewer'] }), upload({ id: 'ex-p1' }));
   assert.equal(res.statusCode, 201);
-  assert.deepEqual(res.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-p1` });
+  assert.deepEqual(res.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-p1`, flaky: [] });
   const kept = s.store.executions.find((e) => e.record.id === 'ex-p1')!;
   assert.equal(kept.record.startedBy, 'Jan Kowalski', 'who signed in, not what the body says');
   assert.equal(kept.tokenId, null);
@@ -146,10 +146,10 @@ test('a sign-in that makes the person an editor or admin in several organization
   assert.equal((await send(s.app, several, upload(), { 'x-quality-organization': 'globex' })).statusCode, 409, 'the old header chooses nothing');
   const globex = await send(s.app, personToken({ globex: ['admin'], acme: ['viewer'] }), upload());
   assert.equal(globex.statusCode, 201, 'one organization where the person sends runs; a viewer elsewhere does not count');
-  assert.deepEqual(globex.json(), { url: `${PUBLIC}/o/globex/p/shop/e/ex-20261214-0001` });
+  assert.deepEqual(globex.json(), { url: `${PUBLIC}/o/globex/p/shop/e/ex-20261214-0001`, flaky: [] });
   const header = await send(s.app, personToken({ acme: ['editor'] }), upload({ id: 'ex-h' }), { 'x-quality-organization': 'globex' });
   assert.equal(header.statusCode, 201, 'a header naming another organization changes nothing');
-  assert.deepEqual(header.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-h` });
+  assert.deepEqual(header.json(), { url: `${PUBLIC}/o/acme/p/shop/e/ex-h`, flaky: [] });
   assert.equal(s.store.executions.length, 2);
 });
 
@@ -162,4 +162,21 @@ test("each person has a bucket, apart from the project's tokens", async () => {
   assert.ok(Number(limited.headers['retry-after']) >= 1);
   assert.equal((await send(s.app, s.token, upload())).statusCode, 201, "the project's token has its own bucket");
   assert.equal((await send(s.app, personToken({ acme: ['editor'] }, { sub: '7c1d3a0f-2b8e-4d6a-9c5f-0e1f2a3b4c5d' }), upload({ id: 'ex-2' }))).statusCode, 201, 'so does another person');
+});
+
+test('the answer names the failed test cases earlier runs had already shown flaky (DV8, failures[].flaky)', async () => {
+  let clock = Date.parse('2026-12-14T12:00:00Z');
+  const s = await withToken({ now: () => clock });
+  const run = (id: string, status: string) => send(s.app, s.token, upload({ id, cases: [{ id: 'login.ok', status, hash: 'h1' }, { id: 'cart.add', status: 'failed', hash: 'h2' }] }));
+  assert.deepEqual((await run('ex-a', 'passed')).json().flaky, []);
+  clock += 60_000;
+  assert.deepEqual((await run('ex-b', 'failed')).json().flaky, [], 'the first failure after a pass: not known before this run');
+  clock += 60_000;
+  assert.deepEqual((await run('ex-c', 'failed')).json().flaky, ['login.ok'], 'passed and failed on the same commit and steps before');
+  clock += 60_000;
+  assert.deepEqual((await run('ex-d', 'passed')).json().flaky, [], 'only failed cases are named');
+  const other = await send(s.app, s.token, upload({ id: 'ex-e', cases: [{ id: 'login.ok', status: 'failed', hash: 'h1-changed' }] }));
+  assert.deepEqual(other.json().flaky, [], 'its steps changed');
+  const kept = s.store.executions.find((e) => e.record.id === 'ex-c')!;
+  assert.deepEqual(kept.cases.map((c) => [c.testCase, c.status, c.stepsHash]), [['login.ok', 'failed', 'h1'], ['cart.add', 'failed', 'h2']]);
 });

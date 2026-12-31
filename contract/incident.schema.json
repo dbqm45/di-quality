@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/incident.schema.json",
+  "title": "Incydent (kontrakt suity 0.47.0)",
+  "description": "Incydent produkcyjny organizacji (AN2, decyzja DO7): otwarcie, rozwiązanie, wdrożenie i zmiana, które go poprzedziły, reakcja wybrana decyzją człowieka i raport. Żyje jako plik w rejestrze DI Decision (`incidents/INC-n.json`). Z `opened_at` i `resolved_at` liczy się MTTR. Bez treści alertów, logów i danych osobowych.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "organization",
+    "title",
+    "severity",
+    "status",
+    "opened_at",
+    "detected_by",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^INC-[0-9]+$",
+      "description": "Identyfikator nadany przez DI Decision."
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji w usłudze tożsamości suity."
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+      "description": "Identyfikator incydentu u nadawcy (np. fingerprint alertu); ten sam `source_id` to ten sam incydent, więc powtórka niczego nie dubluje."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Krótki tytuł: co nie działa. Bez treści alertu, logów i danych osobowych."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "sev1",
+        "sev2",
+        "sev3",
+        "sev4"
+      ],
+      "description": "Ważność: sev1 — produkt nie działa dla wszystkich; sev2 — ważna funkcja albo część klientów; sev3 — jest obejście; sev4 — kosmetyka. Raport po incydencie wymagany przy sev1 i sev2."
+    },
+    "opened_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy incydent otwarto (UTC); od tej chwili liczy się MTTR."
+    },
+    "detected_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy monitoring wykrył problem, gdy wcześniej niż otwarcie (UTC); MTTR go nie używa."
+    },
+    "detected_by": {
+      "$ref": "#/$defs/detected_by"
+    },
+    "services": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "maxLength": 64
+      },
+      "description": "Usługi dotknięte incydentem, nazwami z katalogu usług."
+    },
+    "environment": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "description": "Środowisko, np. `prod`."
+    },
+    "deployment": {
+      "$ref": "#/$defs/deployment"
+    },
+    "change": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Zmiana (`CHG-n`), która według wiedzy nadawcy albo człowieka doprowadziła do incydentu."
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 500,
+      "pattern": "^https://[^/?#@\\s]+(/[^?#@\\s]*)?(\\?[^#@\\s]*)?$",
+      "description": "Odnośnik do alertu albo strony incydentu w narzędziu nadawcy (https, bez danych logowania)."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "resolved"
+      ]
+    },
+    "resolved_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy incydent rozwiązano (UTC); koniec MTTR."
+    },
+    "response": {
+      "type": "string",
+      "enum": [
+        "rollback",
+        "fix_forward",
+        "flag_off",
+        "none"
+      ],
+      "description": "Reakcja wybrana decyzją człowieka (`incident.response`): wycofanie wdrożenia, naprawa do przodu, wyłączenie flagi albo brak działania. Wykonuje ją człowiek w DI Release albo DI Release Control."
+    },
+    "decision": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Decyzja (`DEC-n`) o reakcji."
+    },
+    "report": {
+      "type": "string",
+      "pattern": "^incidents/INC-[0-9]+\\.md$",
+      "description": "Raport po incydencie: plik Markdown w rejestrze DI Decision."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy rekord ostatnio zmieniono (UTC)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "resolved"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "resolved_at"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "resolved_at"
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "detected_by": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "Kto wykrył albo zgłosił incydent. Bez e-maila (DI3).",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "monitor",
+            "person",
+            "agent"
+          ]
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Narzędzie monitoringu albo agentowe, małymi literami (np. alertmanager, uptime-kuma, claude-code). Wolny tekst w tym wzorcu."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Osoba albo agent: nazwa do wyświetlenia."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "`sub` osoby albo agenta w usłudze tożsamości suity."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "monitor"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "tool"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "person"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ]
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "service"
+      ],
+      "description": "Wdrożenie, które poprzedziło incydent, jak w DI Release: usługa i wersja albo ref; czas wdrożenia, gdy znany.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 64,
+          "description": "Usługa z katalogu usług (repozytorium śledzone w DI Release)."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Tag albo SHA commita."
+        },
+        "deployed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Czas wdrożenia (UTC)."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "version"
+          ]
+        },
+        {
+          "required": [
+            "ref"
+          ]
+        }
+      ]
+    }
+  }
+}

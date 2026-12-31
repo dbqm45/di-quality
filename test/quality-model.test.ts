@@ -68,3 +68,29 @@ test("a project's id is qa.yaml's project.id; its name 1–100 characters", () =
   assert.match(projectProblem({ slug: 'Shop', name: 'Shop' })!, /lowercase/);
   assert.match(projectProblem({ slug: 'shop', name: '  ' })!, /1–100/);
 });
+
+test('each test case is kept with its result, failure class, duration and steps hash; other shapes are null (DV8)', () => {
+  const body = upload({
+    cases: [
+      { id: 'login.ok', status: 'passed', hash: 'sha256:aa', durationMs: 12.6 },
+      { id: 'login.wrong-password', status: 'failed', hash: 'sha256:bb', classification: 'application_bug' },
+      { id: 'login.slow', status: 'error', classification: 'environment_error' },
+      { id: 'login.ok', status: 'failed' },
+    ],
+  });
+  body.results.results[2]!.duration_ms = -5;
+  assert.deepEqual(parseUpload(body).cases, [
+    { testCase: 'login.ok', status: 'passed', classification: null, durationMs: 13, stepsHash: 'sha256:aa' },
+    { testCase: 'login.wrong-password', status: 'failed', classification: 'application_bug', durationMs: 10, stepsHash: 'sha256:bb' },
+    { testCase: 'login.slow', status: 'error', classification: 'environment_error', durationMs: null, stepsHash: null },
+  ]);
+  const odd = upload({ cases: [{ id: 'x.y', status: 'failed', classification: 'Not A Class!' }] }) as { results: Record<string, any> };
+  odd.results.fingerprint.test_cases = { 'x.y': 42 };
+  odd.results.execution.rerun_of = 'ex-20261213-0009';
+  const u = parseUpload(odd);
+  assert.deepEqual(u.cases, [{ testCase: 'x.y', status: 'failed', classification: null, durationMs: 10, stepsHash: null }]);
+  assert.equal(u.record.rerunOf, 'ex-20261213-0009');
+  assert.equal(parseUpload(upload()).record.rerunOf, null);
+  const proto = upload({ cases: [{ id: 'constructor', status: 'passed' }] });
+  assert.equal(parseUpload(proto).cases[0]!.stepsHash, null, 'a name every object has is not a hash');
+});

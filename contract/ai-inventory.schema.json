@@ -1,0 +1,371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/di-contract/contract/ai-inventory.schema.json",
+  "title": "Inwentarz systemów AI organizacji (kontrakt suity 0.47.0)",
+  "description": "AN15 (plan budowy suity §3c): lista systemów AI organizacji — co działa, gdzie, kto za to odpowiada, w jakiej klasie ryzyka według Aktu o AI i na jakich danych. Jeden wpis to `ai-system` (`$defs.ai_system`). Żyje jako plik w rejestrze DI Decision (obok `service-catalog.yaml`), dopóki nie powstanie DI AI Registry (R1 planu programu), który go przejmie. Systemu w pilotażu ani na produkcji nie ma bez klasy ryzyka, a system zakazany (art. 5) nie może być w użyciu — pilnuje tego schemat. Unikalność identyfikatorów i odwołania do katalogu usług sprawdza `tools/check_contract.py` (`inventory_problems`). Bez treści promptów, kluczy i adresów z sekretami.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "organization",
+    "updated_at",
+    "systems"
+  ],
+  "properties": {
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Alias organizacji w usłudze tożsamości suity (jak w `service-catalog`)."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Kiedy inwentarz ostatnio zmieniono (UTC)."
+    },
+    "systems": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/ai_system"
+      },
+      "description": "Systemy AI organizacji; identyfikatory unikalne."
+    }
+  },
+  "$defs": {
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Osoba: nazwa do wyświetlenia i, gdy jest, `sub` w usłudze tożsamości suity. Bez e-maila (DI3). Odpowiada człowiek, nigdy agent (DI4).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "`sub` osoby w usłudze tożsamości suity."
+        }
+      }
+    },
+    "ai_system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "owner",
+        "status",
+        "risk",
+        "data"
+      ],
+      "description": "Wpis `ai-system`: jeden system AI w rozumieniu organizacji — funkcja produktu z modelem, agent, skill, prompt albo model.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 64,
+          "description": "Identyfikator w inwentarzu, np. `definition-semantic-analysis`; po nim wpis wskazuje dziennik agentów (`agent-audit-event.ai_system`)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "feature",
+            "agent",
+            "skill",
+            "prompt",
+            "model"
+          ],
+          "description": "`feature`: funkcja produktu korzystająca z modelu (np. analiza w DI Definition); `agent`: agent z kontem w usłudze tożsamości (DI4); `skill` i `prompt`: instrukcje dla modelu utrzymywane jako osobny artefakt; `model`: model trenowany albo dostrajany przez organizację."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Wersja systemu (np. wersja produktu albo paczki skilli), gdy jest."
+        },
+        "owner": {
+          "$ref": "#/$defs/person",
+          "description": "Człowiek odpowiedzialny za system."
+        },
+        "deputy": {
+          "$ref": "#/$defs/person"
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Dla `kind: agent`: `sub` agenta w usłudze tożsamości suity (DI4); wymagane."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "pilot",
+            "production",
+            "retired"
+          ],
+          "description": "Etap cyklu życia: `planned` — przed użyciem na żywych danych; `pilot` — ograniczone użycie na żywych danych; `production`; `retired` — wyłączony, wpis zostaje dla audytu."
+        },
+        "runs_in": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Gdzie system działa.",
+          "properties": {
+            "applications": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "maxLength": 64
+              },
+              "description": "Aplikacje suity (`app` z `applications`, np. `di-definition`) albo inne aplikacje organizacji."
+            },
+            "services": {
+              "type": "array",
+              "maxItems": 50,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "maxLength": 64
+              },
+              "description": "Usługi z katalogu usług organizacji (`service-catalog`)."
+            },
+            "repos": {
+              "type": "array",
+              "maxItems": 50,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+              }
+            }
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Modele, z których system korzysta, tak jak nazywa je gateway albo dostawca organizacji (DS5: suita nie ma własnej listy modeli). Dziennik agentów zapisuje model, który faktycznie odpowiedział."
+        },
+        "risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "class"
+          ],
+          "description": "Klasyfikacja według Aktu o AI (rozporządzenie (UE) 2024/1689). Wynik klasyfikacji to decyzja człowieka; `decision` wskazuje ją w rejestrze.",
+          "properties": {
+            "class": {
+              "type": "string",
+              "enum": [
+                "unclassified",
+                "minimal",
+                "limited",
+                "high",
+                "prohibited"
+              ],
+              "description": "`unclassified` — jeszcze nie oceniono; `minimal`; `limited` — obowiązki przejrzystości (art. 50); `high` — wysokiego ryzyka (art. 6, załącznik III); `prohibited` — praktyka zakazana (art. 5)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "provider",
+                "deployer"
+              ],
+              "description": "Rola organizacji wobec systemu w rozumieniu aktu: dostawca albo podmiot stosujący."
+            },
+            "basis": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Uzasadnienie klasy: przepis i krótki powód."
+            },
+            "assessed_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "decision": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+              "description": "Decyzja z klasyfikacją (`DEC-n`)."
+            },
+            "review_by": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Kiedy ocenić ponownie."
+            }
+          }
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "classes"
+          ],
+          "description": "Jakie dane system dostaje na wejściu.",
+          "properties": {
+            "classes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "personal",
+                  "special_personal"
+                ]
+              },
+              "description": "`personal` — dane osobowe (RODO art. 4); `special_personal` — szczególne kategorie (art. 9)."
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Źródła wiedzy albo danych systemu (K4 planu programu: pochodzenie danych).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "class": {
+                "type": "string",
+                "pattern": "^[A-D]$",
+                "description": "Klasa źródła z rejestru źródeł organizacji (A–D); znaczenie klas ustala ten rejestr."
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "license": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://[^\\s@?#]+$",
+                "maxLength": 500
+              }
+            }
+          }
+        },
+        "dpia": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref"
+          ],
+          "description": "Ocena skutków dla ochrony danych (RODO art. 35), gdy jest wymagana.",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Gdzie jest ocena: ścieżka w repozytorium albo `DEC-n`."
+            },
+            "review_by": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+          },
+          "description": "Inne decyzje o systemie (`DEC-n`)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "agent_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "pilot",
+                  "production"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "risk": {
+                "properties": {
+                  "class": {
+                    "not": {
+                      "enum": [
+                        "unclassified",
+                        "prohibited"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

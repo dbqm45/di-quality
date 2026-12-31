@@ -1,5 +1,5 @@
 {
-  "version": "0.38.0",
+  "version": "0.47.0",
   "key_pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
   "prefixes": {
     "problem": "PRB",
@@ -98,7 +98,8 @@
       "release.go",
       "outcome.assessment",
       "review.sensitive",
-      "migration"
+      "migration",
+      "incident.response"
     ],
     "decision_types": [
       {
@@ -170,6 +171,12 @@
       {
         "decision_type": "migration",
         "description": "Migracja danych",
+        "default_level": 3,
+        "protected": true
+      },
+      {
+        "decision_type": "incident.response",
+        "description": "Reakcja na incydent produkcyjny: wycofanie, naprawa do przodu, wyłączenie flagi albo bez działania",
         "default_level": 3,
         "protected": true
       }

@@ -37,6 +37,9 @@ export const DEFAULT_TOKEN_DAYS = 365;
 export const TOKEN_PREFIX = 'dqu_';
 
 const FINISHED = new Set(['passed', 'failed', 'error', 'cancelled']);
+/** qa's failure classification: a short snake_case word (application_bug, environment_error, …). */
+const CLASSIFICATION = /^[a-z][a-z0-9_]{0,49}$/;
+const MAX_STEPS_HASH = 200;
 
 /** A new upload token: the value shown once and the SHA-256 that is kept. */
 export function newUploadToken(): { value: string; hash: string } {
@@ -66,6 +69,19 @@ export interface CriterionResult {
   status: string;
 }
 
+/**
+ * One test case of a run as DV8 keeps it (migration 006): its result, why it failed, how long it took and the hash of
+ * its steps and parameters (`fingerprint.test_cases` of results.json), so two runs of the same test with the same steps
+ * can be compared. Classification, duration and hash are read defensively: a field of another shape is null.
+ */
+export interface CaseResult {
+  testCase: string;
+  status: string;
+  classification: string | null;
+  durationMs: number | null;
+  stepsHash: string | null;
+}
+
 /** What is kept of a run besides its files. */
 export interface ExecutionRecord {
   id: string;
@@ -82,6 +98,8 @@ export interface ExecutionRecord {
   change: string | null;
   items: string[];
   startedBy: string | null;
+  /** The run this one repeated (`qa rerun`), when results.json says so. */
+  rerunOf: string | null;
 }
 
 export interface Upload {
@@ -90,6 +108,7 @@ export interface Upload {
   record: ExecutionRecord;
   files: { name: 'results.json' | 'report.html' | 'junit.xml'; bytes: Buffer }[];
   criteria: CriterionResult[];
+  cases: CaseResult[];
 }
 
 export class UploadError extends Error {
@@ -165,6 +184,8 @@ export function parseUpload(body: unknown): Upload {
   if (!Array.isArray(cases) || cases.length > MAX_TEST_CASES) throw bad(`results.results must be a list of at most ${MAX_TEST_CASES} test results`);
   const counts = { total: cases.length, passed: 0, failed: 0, errored: 0, skipped: 0 };
   const outcomes: { testCase: string; status: string }[] = [];
+  const stepHashes = isObject(results.fingerprint) && isObject(results.fingerprint.test_cases) ? results.fingerprint.test_cases : {};
+  const caseResults = new Map<string, CaseResult>();
   for (const c of cases) {
     if (!isObject(c)) throw bad('a test result in results.results is not an object');
     const testCase = text(c.test_case_id, 'results.results[].test_case_id', STABLE_ID);
@@ -175,6 +196,17 @@ export function parseUpload(body: unknown): Upload {
     else if (s === 'error') counts.errored++;
     else counts.skipped++;
     outcomes.push({ testCase, status: s });
+    if (!caseResults.has(testCase)) {
+      const failure = isObject(c.failure) ? c.failure : null;
+      const hash = Object.hasOwn(stepHashes, testCase) ? stepHashes[testCase] : null;
+      caseResults.set(testCase, {
+        testCase,
+        status: s,
+        classification: failure && typeof failure.classification === 'string' && CLASSIFICATION.test(failure.classification) ? failure.classification : null,
+        durationMs: typeof c.duration_ms === 'number' && Number.isFinite(c.duration_ms) && c.duration_ms >= 0 ? Math.round(c.duration_ms) : null,
+        stepsHash: typeof hash === 'string' && hash.length > 0 && hash.length <= MAX_STEPS_HASH ? hash : null,
+      });
+    }
   }
 
   const context = body.context ?? {};
@@ -214,6 +246,7 @@ export function parseUpload(body: unknown): Upload {
       counts, fingerprint, repo, commit, change,
       items: [...new Set([...(items as string[]), ...tagItems])].slice(0, MAX_ITEMS),
       startedBy,
+      rerunOf: typeof execution.rerun_of === 'string' && STABLE_ID.test(execution.rerun_of) ? execution.rerun_of : null,
     },
     files: [
       { name: 'results.json', bytes: Buffer.from(JSON.stringify(results)) },
@@ -221,6 +254,7 @@ export function parseUpload(body: unknown): Upload {
       ...(typeof body.junit_xml === 'string' ? [{ name: 'junit.xml' as const, bytes: Buffer.from(body.junit_xml) }] : []),
     ],
     criteria: [...unique.values()],
+    cases: [...caseResults.values()],
   };
 }
 

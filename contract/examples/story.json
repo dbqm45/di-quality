@@ -16,7 +16,10 @@
       "then": [
         "widzi ją na liście jako domyślną",
         "widzi ostatnie 4 cyfry numeru"
-      ]
+      ],
+      "source": {
+        "kind": "criteria_field"
+      }
     },
     {
       "id": "AC-2",
@@ -27,7 +30,43 @@
       "when": "doda kartę z nieważną datą",
       "then": [
         "widzi komunikat „Karta wygasła” przy polu daty"
-      ]
+      ],
+      "source": {
+        "kind": "comment",
+        "ref": "#3"
+      }
+    }
+  ],
+  "findings": [
+    {
+      "kind": "rejected",
+      "text": "Karty nie skanujemy aparatem telefonu; klient wpisuje numer.",
+      "source": {
+        "kind": "comment",
+        "ref": "#2",
+        "author": "Anna Nowak",
+        "at": "2026-12-14",
+        "quote": "Skanowanie karty aparatem odrzuciliśmy"
+      },
+      "accepted_by": {
+        "name": "Marek Wiśniewski"
+      },
+      "accepted_at": "2026-12-15T09:12:00Z"
+    },
+    {
+      "kind": "non_goal",
+      "text": "W R1 nie ma kart firmowych.",
+      "source": {
+        "kind": "comment",
+        "ref": "#5",
+        "author": "Piotr Zieliński",
+        "at": "2026-12-15",
+        "quote": "karty firmowe dopiero w R2"
+      },
+      "accepted_by": {
+        "name": "Marek Wiśniewski"
+      },
+      "accepted_at": "2026-12-15T09:13:00Z"
     }
   ],
   "release": "R1",

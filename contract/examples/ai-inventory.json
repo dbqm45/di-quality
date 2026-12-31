@@ -1,0 +1,109 @@
+{
+  "organization": "ck-global",
+  "updated_at": "2026-12-15T10:00:00Z",
+  "systems": [
+    {
+      "id": "story-readiness-analysis",
+      "name": "Story readiness analysis",
+      "description": "Analiza historyjek w DI Definition: konflikty źródeł, brakujące kryteria, pytania do autora.",
+      "kind": "feature",
+      "version": "0.1.92",
+      "owner": {
+        "name": "Anna",
+        "id": "3f1c2a9e-5b7d-4e21-9c4a-0d8e6f1b2a37"
+      },
+      "status": "production",
+      "runs_in": {
+        "applications": [
+          "di-definition"
+        ]
+      },
+      "models": [
+        "suite-default"
+      ],
+      "risk": {
+        "class": "minimal",
+        "role": "deployer",
+        "basis": "Wsparcie pracy zespołu nad wymaganiami; nie dotyczy obszarów z załącznika III ani interakcji z osobami fizycznymi spoza organizacji.",
+        "assessed_at": "2026-12-10",
+        "decision": "DEC-41",
+        "review_by": "2027-06-10"
+      },
+      "data": {
+        "classes": [
+          "internal",
+          "confidential"
+        ],
+        "note": "Treść historyjek i komentarzy z Jiry; bez danych klientów."
+      }
+    },
+    {
+      "id": "agent-jan",
+      "name": "Agent jan (backend)",
+      "kind": "agent",
+      "version": "25.42.0",
+      "owner": {
+        "name": "Marek",
+        "id": "8a2d4c6e-1f3b-4a59-b7c8-2e9d0f4a6b13"
+      },
+      "agent_id": "16eda11b-ba24-4683-9a20-84f41bf80056",
+      "status": "pilot",
+      "runs_in": {
+        "services": [
+          "charging-sessions"
+        ],
+        "repos": [
+          "ck-global/ev-platform"
+        ]
+      },
+      "risk": {
+        "class": "minimal",
+        "role": "deployer",
+        "assessed_at": "2026-12-12",
+        "decision": "DEC-44"
+      },
+      "data": {
+        "classes": [
+          "internal"
+        ]
+      },
+      "sources": [
+        {
+          "name": "pack-ev",
+          "class": "A",
+          "sha256": "9f2c4e0b7d1a3c5e8f6b2d4a0c9e7f1b3d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e",
+          "license": "internal"
+        }
+      ]
+    },
+    {
+      "id": "dispatcher-assistant",
+      "name": "Dispatcher assistant",
+      "description": "Asystent dyspozytora ładowarek (pomysł, przed pilotażem).",
+      "kind": "feature",
+      "owner": {
+        "name": "Anna"
+      },
+      "status": "planned",
+      "runs_in": {
+        "services": [
+          "charging-sessions"
+        ]
+      },
+      "risk": {
+        "class": "unclassified"
+      },
+      "data": {
+        "classes": [
+          "internal",
+          "personal"
+        ],
+        "note": "Historia sesji ładowania z identyfikatorami kart RFID."
+      },
+      "dpia": {
+        "ref": "docs/project/changes/CHG-30/dpia.md",
+        "review_by": "2027-03-01"
+      }
+    }
+  ]
+}

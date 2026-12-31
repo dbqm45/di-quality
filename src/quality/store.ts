@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
-import { MAX_ACTIVE_TOKENS, type CriterionResult, type ExecutionRecord } from './model.ts';
+import { MAX_ACTIVE_TOKENS, type CaseResult, type CriterionResult, type ExecutionRecord } from './model.ts';
+import type { CaseObservation, RunBrief } from './trust.ts';
 
 /**
  * Where projects, their upload tokens and their runs live: Postgres in the service (migration 002), memory in the tests
@@ -80,6 +81,12 @@ export type RunFileName = 'results.json' | 'report.html' | 'junit.xml';
 
 export class ConflictError extends Error {}
 
+/** One environment and some of its test cases. */
+export interface TrustScope {
+  environment: string;
+  testCases: string[];
+}
+
 /** An organization's DI Definition criteria token as stored: sealed (src/quality/sealed.ts), never the value. */
 export interface StoredDefinitionToken {
   sealed: string;
@@ -100,8 +107,20 @@ export interface QualityStore {
   revokeToken(projectId: number, tokenId: number, by: string, now: Date): Promise<boolean>;
   /** The token's grant when it exists, is not revoked and has not expired. */
   tokenGrant(hash: string, now: Date): Promise<TokenGrant | null>;
-  /** Stores a run (replacing one with the same id); true when it is new. */
-  saveExecution(grant: UploadGrant, record: ExecutionRecord, files: { name: string; bytes: Buffer }[], criteria: CriterionResult[], now: Date): Promise<boolean>;
+  /** Stores a run with its test cases (replacing one with the same id); true when it is new. */
+  saveExecution(
+    grant: UploadGrant,
+    record: ExecutionRecord,
+    files: { name: string; bytes: Buffer }[],
+    criteria: CriterionResult[],
+    cases: CaseResult[],
+    now: Date,
+  ): Promise<boolean>;
+  /**
+   * The project's runs uploaded since `since` and their test cases, for the trust rules (src/quality/trust.ts); `only`
+   * narrows both to one environment and the cases to some test cases (the answer to an upload).
+   */
+  trustData(projectId: number, since: Date, only?: TrustScope): Promise<{ runs: RunBrief[]; cases: CaseObservation[] }>;
   events(projectId: number, limit: number): Promise<ProjectEvent[]>;
   /** A project's runs, the newest finished first; `environment` narrows them. */
   runs(projectId: number, query: { environment?: string; offset: number; limit: number }): Promise<Run[]>;
@@ -136,6 +155,7 @@ interface MemoryExecution {
   record: ExecutionRecord;
   files: { name: string; bytes: Buffer }[];
   criteria: CriterionResult[];
+  cases: CaseResult[];
   tokenId: number | null;
   uploadedAt: Date;
 }
@@ -210,14 +230,26 @@ export function memoryQualityStore() {
       const p = t && projects.find((x) => x.id === t.projectId);
       return t && p ? { tokenId: t.id, label: t.label, project: { id: p.id, organization: p.organization, slug: p.slug } } : null;
     },
-    async saveExecution(grant, record, files, criteria, now) {
+    async saveExecution(grant, record, files, criteria, cases, now) {
       const i = executions.findIndex((e) => e.projectId === grant.project.id && e.record.id === record.id);
       if (i >= 0) executions.splice(i, 1);
-      executions.push({ projectId: grant.project.id, record, files, criteria, tokenId: grant.tokenId, uploadedAt: now });
+      executions.push({ projectId: grant.project.id, record, files, criteria, cases, tokenId: grant.tokenId, uploadedAt: now });
       const t = grant.tokenId === null ? undefined : tokens.find((x) => x.id === grant.tokenId);
       if (t) t.lastUsedAt = now;
       events.push({ projectId: grant.project.id, kind: 'execution_received', actor: uploaderOf(grant), subject: record.id, at: now });
       return i < 0;
+    },
+    async trustData(projectId, since, only) {
+      const kept = executions.filter((e) => e.projectId === projectId && e.uploadedAt >= since && (!only || e.record.environment === only.environment));
+      const named = only && new Set(only.testCases);
+      return {
+        runs: kept.map((e) => ({ id: e.record.id, environment: e.record.environment, status: e.record.status, uploadedAt: e.uploadedAt })),
+        cases: kept.flatMap((e) =>
+          e.cases
+            .filter((c) => !named || named.has(c.testCase))
+            .map((c) => ({ ...c, runId: e.record.id, uploadedAt: e.uploadedAt, environment: e.record.environment, commit: e.record.commit })),
+        ),
+      };
     },
     async events(projectId, limit) {
       return events.filter((e) => e.projectId === projectId).reverse().slice(0, limit).map(({ projectId: _p, ...e }) => e);
@@ -366,16 +398,18 @@ interface RunRow {
   items: string[];
   started_by: string | null;
   uploaded_at: Date;
+  rerun_of: string | null;
 }
 
 const RUN_COLUMNS = `id, status, environment, scenario, started_at, finished_at, duration_ms, total, passed, failed, errored, skipped,
-  fingerprint, repo, commit, change, items, started_by, uploaded_at`;
+  fingerprint, repo, commit, change, items, started_by, uploaded_at, rerun_of`;
 
 const run = (r: RunRow): Run => ({
   id: r.id, status: r.status, environment: r.environment, scenario: r.scenario, startedAt: r.started_at, finishedAt: r.finished_at,
   durationMs: r.duration_ms === null ? null : Number(r.duration_ms),
   counts: { total: r.total, passed: r.passed, failed: r.failed, errored: r.errored, skipped: r.skipped },
-  fingerprint: r.fingerprint, repo: r.repo, commit: r.commit, change: r.change, items: r.items, startedBy: r.started_by, uploadedAt: r.uploaded_at,
+  fingerprint: r.fingerprint, repo: r.repo, commit: r.commit, change: r.change, items: r.items, startedBy: r.started_by, rerunOf: r.rerun_of,
+  uploadedAt: r.uploaded_at,
 });
 
 const token = (r: TokenRow): UploadToken => ({
@@ -466,18 +500,18 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
       const r = rows[0];
       return r ? { tokenId: Number(r.token_id), label: r.label, project: { id: Number(r.project_id), organization: r.organization, slug: r.slug } } : null;
     },
-    async saveExecution(grant, record, files, criteria, now) {
+    async saveExecution(grant, record, files, criteria, cases, now) {
       return inTransaction(pool, async (c) => {
         const projectId = grant.project.id;
         const { rows: gone } = await c.query('DELETE FROM executions WHERE project_id = $1 AND id = $2 RETURNING id', [projectId, record.id]);
         await c.query(
           `INSERT INTO executions (project_id, id, status, environment, scenario, started_at, finished_at, duration_ms, total, passed, failed, errored,
-             skipped, fingerprint, repo, commit, change, items, started_by, token_id, uploaded_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+             skipped, fingerprint, repo, commit, change, items, started_by, token_id, uploaded_at, rerun_of)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
           [
             projectId, record.id, record.status, record.environment, record.scenario, record.startedAt, record.finishedAt, record.durationMs,
             record.counts.total, record.counts.passed, record.counts.failed, record.counts.errored, record.counts.skipped, record.fingerprint,
-            record.repo, record.commit, record.change, record.items, record.startedBy, grant.tokenId, now,
+            record.repo, record.commit, record.change, record.items, record.startedBy, grant.tokenId, now, record.rerunOf,
           ],
         );
         for (const f of files) {
@@ -492,12 +526,47 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
             [projectId, record.id, criteria.map((x) => x.storyKey), criteria.map((x) => x.criterion), criteria.map((x) => x.testCase), criteria.map((x) => x.status)],
           );
         }
+        if (cases.length) {
+          await c.query(
+            `INSERT INTO test_results (project_id, execution_id, test_case, status, classification, duration_ms, steps_hash)
+             SELECT $1, $2, * FROM unnest($3::text[], $4::text[], $5::text[], $6::bigint[], $7::text[])`,
+            [
+              projectId, record.id, cases.map((x) => x.testCase), cases.map((x) => x.status), cases.map((x) => x.classification),
+              cases.map((x) => x.durationMs), cases.map((x) => x.stepsHash),
+            ],
+          );
+        }
         if (grant.tokenId !== null) await c.query('UPDATE upload_tokens SET last_used_at = $2 WHERE id = $1', [grant.tokenId, now]);
         await c.query("INSERT INTO project_events (project_id, kind, actor, subject, at) VALUES ($1, 'execution_received', $2, $3, $4)", [
           projectId, uploaderOf(grant), record.id, now,
         ]);
         return gone.length === 0;
       });
+    },
+    async trustData(projectId, since, only) {
+      const environment = only?.environment ?? null;
+      const testCases = only ? only.testCases : null;
+      const { rows: runs } = await pool.query<{ id: string; environment: string; status: string; uploaded_at: Date }>(
+        'SELECT id, environment, status, uploaded_at FROM executions WHERE project_id = $1 AND uploaded_at >= $2 AND ($3::text IS NULL OR environment = $3)',
+        [projectId, since, environment],
+      );
+      const { rows: cases } = await pool.query<{
+        execution_id: string; uploaded_at: Date; environment: string; commit: string | null; test_case: string; steps_hash: string | null;
+        status: string; classification: string | null; duration_ms: string | null;
+      }>(
+        `SELECT t.execution_id, e.uploaded_at, e.environment, e.commit, t.test_case, t.steps_hash, t.status, t.classification, t.duration_ms
+         FROM test_results t JOIN executions e ON e.project_id = t.project_id AND e.id = t.execution_id
+         WHERE t.project_id = $1 AND e.uploaded_at >= $2 AND ($3::text IS NULL OR e.environment = $3)
+           AND ($4::text[] IS NULL OR t.test_case = ANY($4::text[]))`,
+        [projectId, since, environment, testCases],
+      );
+      return {
+        runs: runs.map((r) => ({ id: r.id, environment: r.environment, status: r.status, uploadedAt: r.uploaded_at })),
+        cases: cases.map((r) => ({
+          runId: r.execution_id, uploadedAt: r.uploaded_at, environment: r.environment, commit: r.commit, testCase: r.test_case, stepsHash: r.steps_hash,
+          status: r.status, classification: r.classification, durationMs: r.duration_ms === null ? null : Number(r.duration_ms),
+        })),
+      };
     },
     async events(projectId, limit) {
       const { rows } = await pool.query<{ kind: ProjectEvent['kind']; actor: string; subject: string; at: Date }>(

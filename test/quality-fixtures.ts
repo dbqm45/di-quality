@@ -1,8 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { PUBLIC } from './web-fixtures.ts';
 
+/** A test case of a fixture run; `hash` goes to fingerprint.test_cases, `classification` to its failure. */
+export interface FixtureCase {
+  id: string;
+  status: string;
+  hash?: string;
+  classification?: string;
+  durationMs?: number;
+}
+
 /** A results.json as `qa test` writes it (qa_schemas.results.ExecutionReport, schema_version 1), with overrides. */
-export function results(over: { id?: string; project?: string; environment?: string; status?: string; finished?: string; tags?: string[]; cases?: { id: string; status: string }[] } = {}) {
+export function results(over: { id?: string; project?: string; environment?: string; status?: string; finished?: string; tags?: string[]; cases?: FixtureCase[] } = {}) {
+  const cases = over.cases ?? [{ id: 'login.ok', status: 'passed' }, { id: 'login.wrong-password', status: 'failed' }];
   return {
     schema_version: 1,
     execution: {
@@ -13,10 +23,10 @@ export function results(over: { id?: string; project?: string; environment?: str
     source: { path: 'scenarios/login.feature', feature: 'Login', scenario: 'Successful login', line: 3, content_hash: `sha256:${'a'.repeat(64)}` },
     tags: over.tags ?? ['smoke', 'PAY-124', 'PAY-124:AC-2'],
     mocked: [],
-    fingerprint: { value: `sha256:${'b'.repeat(64)}`, parts: {}, test_cases: {}, versions: {}, repositories: {} },
-    results: (over.cases ?? [{ id: 'login.ok', status: 'passed' }, { id: 'login.wrong-password', status: 'failed' }]).map((c) => ({
-      test_case_id: c.id, name: c.id, status: c.status, duration_ms: 10, steps: [], steps_total: 2,
-      failure: c.status === 'failed' ? { classification: 'assertion', message: 'expected <b>200</b>' } : null,
+    fingerprint: { value: `sha256:${'b'.repeat(64)}`, parts: {}, test_cases: Object.fromEntries(cases.filter((c) => c.hash).map((c) => [c.id, c.hash])), versions: {}, repositories: {} },
+    results: cases.map((c) => ({
+      test_case_id: c.id, name: c.id, status: c.status, duration_ms: c.durationMs ?? 10, steps: [], steps_total: 2,
+      failure: c.status === 'failed' || c.classification ? { classification: c.classification ?? 'assertion', message: 'expected <b>200</b>' } : null,
       evidence: [], notes: [], unique: null,
     })),
     failure: null,
