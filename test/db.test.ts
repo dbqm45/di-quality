@@ -20,7 +20,7 @@ const DAY = 86_400_000;
 
 async function freshPool() {
   const pool = createPool({ databaseUrl: url!, databaseSsl: false });
-  await pool.query('DROP TABLE IF EXISTS test_results, definition_tokens, project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
+  await pool.query('DROP TABLE IF EXISTS trust_ignores, test_results, definition_tokens, project_events, criterion_results, execution_files, executions, upload_tokens, projects, sessions, schema_migrations CASCADE');
   return pool;
 }
 
@@ -28,7 +28,7 @@ test('migrations apply once and sessions are kept until they expire or end', { s
   const pool = await freshPool();
   try {
     const [first, second] = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql', '005_definition_token.sql', '006_test_results.sql']);
+    assert.deepEqual([...first!, ...second!], ['001_sessions.sql', '002_projects.sql', '003_definition_workspace.sql', '004_session_organization.sql', '005_definition_token.sql', '006_test_results.sql', '007_trust_ignores.sql']);
     const store = postgresSessionStore(pool);
     const now = new Date();
     const session = { sub: 's-1', name: 'Ola Nowak', roles: { acme: ['viewer'], globex: ['editor'] }, organization: 'acme', csrf: 'c', expiresAt: new Date(now.getTime() + 60_000) };
@@ -250,6 +250,27 @@ async function trustRules(store: QualityStore) {
   assert.deepEqual(narrow.cases, [], 'only the named test cases');
   assert.deepEqual((await store.trustData(p.id, new Date(t0.getTime() - DAY), { environment: 'prod', testCases: ['login.ok'] })).runs, []);
   assert.equal((await store.run(p.id, 't-1'))!.rerunOf, null);
+
+  // Decision 4: an ignored proposal keeps who, when and why; ignoring again replaces the reason; each is in the history.
+  const later = new Date(t0.getTime() + 60_000);
+  assert.deepEqual(await store.ignores(p.id), []);
+  await store.ignoreProposal(p.id, { kind: 'always_cancelled', subject: 'late.step', reason: 'Nightly only', ignoredBy: 'Ola' }, t0);
+  await store.ignoreProposal(p.id, { kind: 'duplicate', subject: 'h1', reason: 'On purpose', ignoredBy: 'Ala' }, t0);
+  await store.ignoreProposal(p.id, { kind: 'always_cancelled', subject: 'late.step', reason: 'Runs at night', ignoredBy: 'Ala' }, later);
+  assert.deepEqual(await store.ignores(p.id), [
+    { kind: 'always_cancelled', subject: 'late.step', reason: 'Runs at night', ignoredBy: 'Ala', ignoredAt: later },
+    { kind: 'duplicate', subject: 'h1', reason: 'On purpose', ignoredBy: 'Ala', ignoredAt: t0 },
+  ]);
+  const other = await store.createProject({ organization: 'globex', slug: 'trust', name: 'Trust', createdBy: 'Gil' }, t0);
+  assert.deepEqual(await store.ignores(other.id), [], "another project's ignores are its own");
+  assert.equal(await store.restoreProposal(other.id, 'duplicate', 'h1', 'Gil', later), false);
+  assert.equal(await store.restoreProposal(p.id, 'duplicate', 'h1', 'Ola', later), true);
+  assert.equal(await store.restoreProposal(p.id, 'duplicate', 'h1', 'Ola', later), false);
+  assert.deepEqual((await store.ignores(p.id)).map((i) => i.subject), ['late.step']);
+  const events = (await store.events(p.id, 50)).filter((e) => e.kind.startsWith('proposal_'));
+  assert.deepEqual(events.map((e) => [e.kind, e.actor, e.subject]).sort(), [
+    ['proposal_ignored', 'Ala', 'h1'], ['proposal_ignored', 'Ala', 'late.step'], ['proposal_ignored', 'Ola', 'late.step'], ['proposal_restored', 'Ola', 'h1'],
+  ].sort());
 }
 
 test('migration 006 fills the test cases of the runs already kept from their results.json', { skip }, async () => {
@@ -272,7 +293,7 @@ test('migration 006 fills the test cases of the runs already kept from their res
     );
     const bytes = Buffer.from(JSON.stringify(kept));
     await pool.query("INSERT INTO execution_files (project_id, execution_id, name, bytes, sha256, size) VALUES ($1, 'ex-old', 'results.json', $2, 'x', $3)", [projectId, bytes, bytes.length]);
-    assert.deepEqual(await runMigrations(pool), ['006_test_results.sql']);
+    assert.deepEqual(await runMigrations(pool), ['006_test_results.sql', '007_trust_ignores.sql']);
     const { rows: cases } = await pool.query('SELECT test_case, status, classification, duration_ms, steps_hash FROM test_results ORDER BY test_case');
     assert.deepEqual(cases, [
       { test_case: 'login.bad', status: 'failed', classification: 'application_bug', duration_ms: '10', steps_hash: null },

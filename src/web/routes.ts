@@ -7,7 +7,8 @@ import { DEFAULT_TOKEN_DAYS, IDENTIFIER, KEY, MAX_TOKEN_LABEL, STABLE_ID, TOKEN_
 import { DEFINITION_WORKSPACE, type DefinitionSource } from '../quality/definition.ts';
 import { storyCoverage } from '../quality/coverage.ts';
 import { seal } from '../quality/sealed.ts';
-import { DEFINITION_TOKEN, ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, switchPage, type RunsList } from './pages.ts';
+import { DEFINITION_TOKEN, ROLES, RUNS_PER_PAGE, STORIES_SHOWN, canEdit, page, projectBody, projectsBody, refusal, runBody, signInPage, storyBody, switchPage, testCaseBody, trustBody, type RunsList } from './pages.ts';
+import { MAX_IGNORE_REASON, PROPOSAL_KINDS, flakyCases, proposalSubject, slowestNeverFailed, trustFigures, wasteProposals, windowStart, type ProposalKind } from '../quality/trust.ts';
 import { currentOrg, type Session, type SessionStore } from './sessions.ts';
 import type { SuiteAppsSource } from './suite-apps.ts';
 
@@ -444,6 +445,86 @@ export function webRoutes(app: FastifyInstance, input: WebInput): void {
     if (lookup?.state !== 'found' && !runs.length) return html(reply, 404, refusal('No such story: no run of this project names it.'));
     const criteria = lookup?.state === 'found' ? lookup.story.criteria : null;
     return html(reply, 200, await shell(ctx, storyBody({ org: ctx.org, project, key, lookup, coverage: storyCoverage(criteria, coverage), runs }), [project.name, key]));
+  });
+
+  /** A project's Test trust page (DV8 step 3); `problem` carries a refused form. */
+  const trustPage = async (ctx: { session: Session; org: string; roles: string[] }, slug: string, reply: FastifyReply, status = 200, problem?: string) => {
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    const at = new Date(now());
+    const [data, ignores] = await Promise.all([input.store.trustData(project.id, windowStart(at)), input.store.ignores(project.id)]);
+    const all = wasteProposals(data.cases, at);
+    const proposalOf = (kind: ProposalKind, subject: string) => all.find((p) => p.kind === kind && proposalSubject(p) === subject) ?? null;
+    const ignoredNow = new Set(ignores.map((i) => JSON.stringify([i.kind, i.subject])));
+    return html(reply, status, await shell(ctx, trustBody({
+      org: ctx.org, csrf: ctx.session.csrf, roles: ctx.roles, project, problem,
+      figures: trustFigures(data.runs, data.cases, at),
+      flaky: flakyCases(data.cases, at),
+      proposals: all.filter((p) => !ignoredNow.has(JSON.stringify([p.kind, proposalSubject(p)]))),
+      ignored: ignores.map((ignore) => ({ ignore, proposal: proposalOf(ignore.kind, ignore.subject) })),
+      slowest: slowestNeverFailed(data.cases, at),
+    }), [project.name, 'Test trust']));
+  };
+
+  app.get('/o/:org/p/:slug/trust', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    return trustPage(ctx, (request.params as { slug: string }).slug, reply);
+  });
+
+  // A test case over the runs still kept, with its flaky marks in the window and their evidence.
+  app.get('/o/:org/p/:slug/t/:case', async (request, reply) => {
+    const ctx = await inOrg(request, reply);
+    if (!ctx) return reply;
+    const { slug, case: testCase } = request.params as { slug: string; case: string };
+    const project = STABLE_ID.test(testCase) ? await input.store.project(ctx.org, slug) : null;
+    if (!project) return html(reply, 404, refusal('No such test case.'));
+    const at = new Date(now());
+    const { cases } = await input.store.trustData(project.id, new Date(0), { testCases: [testCase] });
+    if (!cases.length) return html(reply, 404, refusal('No such test case: no run still kept has it.'));
+    const observations = [...cases].sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime() || (a.runId < b.runId ? 1 : -1));
+    return html(reply, 200, await shell(ctx, testCaseBody({ org: ctx.org, project, testCase, now: at, observations, flaky: flakyCases(cases, at) }), [project.name, testCase]));
+  });
+
+  /** The proposal a form names: its kind and subject, both checked; null when they are not a proposal's shape. */
+  const proposalField = (request: FastifyRequest): { kind: ProposalKind; subject: string } | null => {
+    const kind = field(request, 'kind') as ProposalKind;
+    const subject = field(request, 'subject');
+    if (!PROPOSAL_KINDS.includes(kind) || !subject || subject.length > 200) return null;
+    if (kind === 'always_cancelled' && !STABLE_ID.test(subject)) return null;
+    return { kind, subject };
+  };
+
+  // Decision 4: an editor ignores a proposal with a reason; nothing is disabled or removed, and the history says who.
+  app.post('/o/:org/p/:slug/trust/ignore', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const { slug } = request.params as { slug: string };
+    const project = await input.store.project(ctx.org, slug);
+    if (!project) return html(reply, 404, refusal('No such project.'));
+    const named = proposalField(request);
+    if (!named) return html(reply, 404, refusal('No such proposal.'));
+    const reason = field(request, 'reason').trim();
+    if (!reason || reason.length > MAX_IGNORE_REASON) return trustPage(ctx, slug, reply, 400, `Say why, in 1–${MAX_IGNORE_REASON} characters.`);
+    const at = new Date(now());
+    const { cases } = await input.store.trustData(project.id, windowStart(at));
+    if (!wasteProposals(cases, at).some((p) => p.kind === named.kind && proposalSubject(p) === named.subject)) {
+      return trustPage(ctx, slug, reply, 409, 'That is no longer proposed: newer runs changed it.');
+    }
+    await input.store.ignoreProposal(project.id, { ...named, reason, ignoredBy: ctx.session.name }, at);
+    return reply.redirect(`/o/${ctx.org}/p/${slug}/trust#proposals`, 303);
+  });
+
+  app.post('/o/:org/p/:slug/trust/restore', async (request, reply) => {
+    const ctx = await changeBy(request, reply);
+    if (!ctx) return reply;
+    const { slug } = request.params as { slug: string };
+    const project = await input.store.project(ctx.org, slug);
+    const named = proposalField(request);
+    if (!project || !named || !(await input.store.restoreProposal(project.id, named.kind, named.subject, ctx.session.name, new Date(now())))) {
+      return html(reply, 404, refusal('No such ignored proposal.'));
+    }
+    return reply.redirect(`/o/${ctx.org}/p/${slug}/trust#proposals`, 303);
   });
 
   app.post('/o/:org/p/:slug/definition', async (request, reply) => {

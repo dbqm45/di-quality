@@ -80,6 +80,22 @@ before(async () => {
   await t.store.createProject({ organization: 'acme', slug: 'shop-api', name: 'Shop API', createdBy: 'Ola Nowak' }, now);
   const mobile = await t.store.createProject({ organization: 'acme', slug: 'shop-mobile', name: 'Shop mobile', createdBy: 'Ola Nowak' }, now);
   await t.store.createToken(mobile.id, { hash: newUploadToken().hash, label: 'CI', createdBy: 'Ola Nowak', expiresAt: days(90) }, now);
+  // Test trust: five runs on one commit with a flaky case, two proposals (one ignored) and slow cases that never failed.
+  const trust = await t.store.createProject({ organization: 'acme', slug: 'shop-trust', name: 'Shop trust', createdBy: 'Ola Nowak' }, now);
+  const trustGrant = { project: { id: trust.id, organization: 'acme', slug: 'shop-trust' }, tokenId: null, person: 'Ola Nowak' };
+  for (const [i, login] of ['passed', 'failed', 'passed', 'passed', 'passed'].entries()) {
+    for (const environment of ['qa', 'prod']) {
+      const r = parseUpload(upload({ id: `ex-trust-${environment}-${i + 1}`, project: 'shop-trust', environment, status: login, cases: [
+        { id: 'checkout.pay-with-saved-card-and-a-rather-long-test-case-name', status: environment === 'qa' ? login : 'passed', hash: 'sha256:1f2e3d4c5b6a', classification: login === 'failed' && environment === 'qa' ? 'application_bug' : undefined, durationMs: 2100 },
+        { id: 'checkout.pay-copy', status: 'passed', hash: 'sha256:1f2e3d4c5b6a', durationMs: 2000 },
+        { id: 'wallet.late-step', status: 'cancelled', hash: 'sha256:aa', durationMs: 0 },
+        { id: 'search.full-catalogue', status: 'passed', hash: 'sha256:bb', durationMs: 48_000 + i },
+        { id: 'login.ok', status: environment === 'prod' && i === 1 ? 'error' : 'passed', hash: 'sha256:cc', classification: environment === 'prod' && i === 1 ? 'environment_error' : undefined, durationMs: 900 },
+      ] }));
+      await t.store.saveExecution(trustGrant, r.record, r.files, r.criteria, r.cases, new Date(now.getTime() - (10 - i) * 3_600_000));
+    }
+  }
+  await t.store.ignoreProposal(trust.id, { kind: 'duplicate', subject: 'sha256:1f2e3d4c5b6a', reason: 'The copy checks a second card brand on purpose', ignoredBy: 'Ola Nowak' }, now);
   // hooli (admin) has stored its DI Definition criteria token: the organization page shows its state and the forms.
   await t.store.setDefinitionToken('hooli', 'v1.a.b.c', 'Ola Nowak', now);
   await t.app.listen({ host: '127.0.0.1', port });
@@ -133,6 +149,9 @@ const PAGES: { name: string; path: string; signedIn: boolean; org?: string; stat
   { name: 'story', path: '/o/acme/p/shop-web/s/PAY-124', signedIn: true },
   { name: 'story-not-in-definition', path: '/o/acme/p/shop-web/s/PAY-125', signedIn: true },
   { name: 'story-definition-down', path: '/o/acme/p/shop-web/s/PAY-126', signedIn: true },
+  { name: 'trust', path: '/o/acme/p/shop-trust/trust', signedIn: true },
+  { name: 'test-case', path: '/o/acme/p/shop-trust/t/checkout.pay-with-saved-card-and-a-rather-long-test-case-name', signedIn: true },
+  { name: 'test-case-steady', path: '/o/acme/p/shop-trust/t/search.full-catalogue', signedIn: true },
   { name: 'run-missing', path: '/o/acme/p/shop-web/e/ex-nope', signedIn: true, status: 404 },
   { name: 'app-switcher', path: '/o/acme', signedIn: true, open: '.dis-topbar summary[aria-label="DI Suite applications"]' },
   { name: 'organization-switcher', path: '/o/acme/p/shop-web', signedIn: true, open: '.dis-topbar .dq-org > summary' },
