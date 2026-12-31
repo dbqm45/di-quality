@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.2.2] - 2026-12-31
+
+### Added
+
+- **trust:** show test trust and test case pages (#17)
+
 ## [0.2.1] - 2026-12-31
 
 ### Added
