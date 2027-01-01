@@ -3,7 +3,7 @@
   "type": "tests.completed",
   "occurred_at": "2026-12-01T09:30:00Z",
   "source": "di-quality",
-  "contract_version": "0.47.0",
+  "contract_version": "0.48.0",
   "payload": {
     "execution_id": "20261201-093000-1a2b3c",
     "outcome": "failed",

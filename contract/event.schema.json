@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/pdi/contract/event.schema.json",
-  "title": "Zdarzenie (kontrakt suity 0.47.0)",
+  "title": "Zdarzenie (kontrakt suity 0.48.0)",
   "description": "Koperta zdarzenia wymienianego między aplikacjami suity (pdi, tf, ci_for_sdlc, ShipScope, DI Quality); treść (payload) zależy od typu; `monitor` to narzędzie monitoringu organizacji, które przez ogólny podpisany webhook wysyła tylko `incident.opened` i `incident.resolved` (AN2) i nie jest aplikacją suity.",
   "type": "object",
   "additionalProperties": false,
@@ -607,7 +607,7 @@
           "required": [
             "level"
           ],
-          "description": "Ocena ryzyka zmiany (0.20.0, DV2; plan budowy suity §3d): deterministyczna, bez modelu (`tf risk` w fabryce). Doradcza — nie zmienia, przez które bramki przechodzi zmiana; politykę „jaka zmiana, jakie bramki” ustala później operating model (pytanie 12).",
+          "description": "Ocena ryzyka zmiany (0.20.0, DV2; plan budowy suity §3d): deterministyczna, bez modelu (`tf risk` w fabryce). Sama ocena nie zmienia, przez które bramki przechodzi zmiana; od 0.48.0 czyta ją polityka bramek organizacji (gate-policy.schema.json), która może przepuścić B1, B2 albo design-review po oknie weta. Prośba bez oceny albo z oceną bez `base` zawsze idzie do człowieka.",
           "properties": {
             "level": {
               "type": "string",
@@ -722,8 +722,52 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",
           "description": "Skrót artefaktu, który człowiek zatwierdził (0.21.0, z `gate.requested`); nadawca przed następną fazą porównuje go z bieżącym artefaktem."
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "version",
+            "veto_until"
+          ],
+          "description": "Bramkę przepuściła reguła polityki bramek (0.48.0, DV2 część 2), nie człowiek: tylko przy `outcome: approved`. Fabryka zapisuje to w decisions.md. Gdy decydent zatrzyma bramkę w oknie weta, odbiorca wysyła nowe `gate.decided` bez `policy` z jego wynikiem. Brak pola = decyzja człowieka, jak przed 0.48.0.",
+          "properties": {
+            "rule": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "maxLength": 60,
+              "description": "`id` reguły z gate-policy.yaml."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Wersja polityki: SHA-256 pliku gate-policy.yaml z końcami linii LF."
+            },
+            "veto_until": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+              "description": "Do kiedy decydent mógł zatrzymać bramkę, UTC."
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "policy"
+            ]
+          },
+          "then": {
+            "properties": {
+              "outcome": {
+                "const": "approved"
+              }
+            }
+          }
+        }
+      ]
     },
     "readiness_changed": {
       "type": "object",
@@ -1430,9 +1474,10 @@
             "decider",
             "deputy",
             "escalation",
-            "service_owner"
+            "service_owner",
+            "policy"
           ],
-          "description": "Z jakiego tytułu zdecydował `decided_by` (0.34.0, N1 — operating model odbiorcy): `decider` — decydent typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności albo po terminie), `escalation` — adresat eskalacji (`escalation`), `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług, gdy operating model mu na to pozwala. Brak przy decyzji automatu, przy decyzjach sprzed 0.34.0 i u odbiorcy bez operating modelu."
+          "description": "Z jakiego tytułu zdecydował `decided_by` (0.34.0, N1 — operating model odbiorcy): `decider` — decydent typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności albo po terminie), `escalation` — adresat eskalacji (`escalation`), `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług, gdy operating model mu na to pozwala. `policy` (0.48.0, DV2 część 2) — bramkę przepuściła reguła polityki bramek przyjęta przez człowieka: wtedy `automation` z poziomem 2, `rule` = `id` reguły i `policy_version`. Brak przy innej decyzji automatu, przy decyzjach sprzed 0.34.0 i u odbiorcy bez operating modelu."
         },
         "drafted_by": {
           "type": "string",
@@ -1485,6 +1530,11 @@
             "veto_until": {
               "type": "string",
               "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            },
+            "policy_version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Wersja polityki bramek (SHA-256 pliku gate-policy.yaml z LF), gdy decyzję podjęła jej reguła (0.48.0, `authority: policy`)."
             }
           },
           "allOf": [
@@ -1594,6 +1644,38 @@
               "required": [
                 "reversibility"
               ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "authority": {
+                "const": "policy"
+              }
+            },
+            "required": [
+              "authority"
+            ]
+          },
+          "then": {
+            "required": [
+              "automation"
+            ],
+            "properties": {
+              "automation": {
+                "required": [
+                  "level",
+                  "rule",
+                  "policy_version",
+                  "veto_until"
+                ],
+                "properties": {
+                  "level": {
+                    "const": 2
+                  }
+                }
+              }
             }
           }
         }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/applications.schema.json",
-  "title": "Aplikacje suity dla osoby w organizacji (kontrakt suity 0.47.0)",
+  "title": "Aplikacje suity dla osoby w organizacji (kontrakt suity 0.48.0)",
   "description": "Odpowiedź usługi tożsamości suity (di-identity) na GET /api/suite/applications?organization=<alias>&sub=<id osoby>: aplikacje włączone w organizacji, w kolejności suity, z adresem i informacją, czy osoba ma w nich rolę. Z niej każda aplikacja rysuje przełącznik aplikacji (siatka w pasku górnym). Żądanie: token konta usługowego aplikacji suity (client_credentials) z rolą di-identity:applications-reader. 404, gdy osoba nie należy do organizacji; nigdy e-maila, listy ról ani identyfikatorów innych osób. Adresy pochodzą wyłącznie z konfiguracji usługi tożsamości (APP_URL_…), nigdy z żądania.",
   "type": "object",
   "additionalProperties": false,

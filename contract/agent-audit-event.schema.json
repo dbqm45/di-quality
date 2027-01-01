@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/agent-audit-event.schema.json",
-  "title": "Wpis dziennika działań agenta (kontrakt suity 0.47.0)",
+  "title": "Wpis dziennika działań agenta (kontrakt suity 0.48.0)",
   "description": "AN15 (plan budowy suity §3c), T7 planu programu: jedno działanie agenta — który agent, czyj, jakim modelem, jakim narzędziem, co zmienił i kto to zatwierdził. Wpis jest wierszem eksportu (JSON Lines): fabryka (tf) zapisuje go z hooków obok lokalnych `.tf/logs/`, a DI Decision przyjmuje eksport; DI AI Registry przejmie dziennik, gdy powstanie (R3). Wpis nie niesie treści: żadnego promptu, odpowiedzi modelu, zawartości pliku, polecenia powłoki ani sekretu — tylko nazwy, ścieżki i krótkie streszczenie. `id` czyni zapis idempotentnym: powtórzony wpis odbiorca pomija.",
   "type": "object",
   "additionalProperties": false,

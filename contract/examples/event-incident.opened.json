@@ -3,7 +3,7 @@
   "type": "incident.opened",
   "occurred_at": "2026-12-19T09:12:00Z",
   "source": "monitor",
-  "contract_version": "0.47.0",
+  "contract_version": "0.48.0",
   "payload": {
     "source_id": "alertmanager:9f2c41d07b",
     "title": "Document upload fails with 502 for all users",

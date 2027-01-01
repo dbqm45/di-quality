@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/pdi/contract/decision.schema.json",
-  "title": "Decyzja (kontrakt suity 0.47.0)",
+  "title": "Decyzja (kontrakt suity 0.48.0)",
   "description": "Jedna decyzja w rejestrze pdi albo w nagłówku wpisu changes/CHG-n/decisions.md. Pola: docs/14-pdi-standalone.md §4.1.",
   "type": "object",
   "additionalProperties": false,
@@ -171,9 +171,10 @@
         "decider",
         "deputy",
         "escalation",
-        "service_owner"
+        "service_owner",
+        "policy"
       ],
-      "description": "Z jakiego tytułu zdecydował `decided_by` (0.34.0, N1 — operating model odbiorcy): `decider` — decydent typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności albo po terminie), `escalation` — adresat eskalacji (`escalation`), `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług, gdy operating model mu na to pozwala. Brak przy decyzji automatu, przy decyzjach sprzed 0.34.0 i u odbiorcy bez operating modelu."
+      "description": "Z jakiego tytułu zdecydował `decided_by` (0.34.0, N1 — operating model odbiorcy): `decider` — decydent typu decyzji, `deputy` — jego zastępca (w czasie zapisanej nieobecności albo po terminie), `escalation` — adresat eskalacji (`escalation`), `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług, gdy operating model mu na to pozwala. `policy` (0.48.0, DV2 część 2) — bramkę przepuściła reguła polityki bramek przyjęta przez człowieka: wtedy `automation` z poziomem 2, `rule` = `id` reguły i `policy_version`. Brak przy innej decyzji automatu, przy decyzjach sprzed 0.34.0 i u odbiorcy bez operating modelu."
     },
     "recorded_at": {
       "type": "string",
@@ -556,6 +557,11 @@
         "vetoed_by": {
           "type": "string",
           "minLength": 1
+        },
+        "policy_version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Wersja polityki bramek (SHA-256 pliku gate-policy.yaml z LF), gdy decyzję podjęła jej reguła (0.48.0, `authority: policy`)."
         }
       },
       "allOf": [
@@ -674,6 +680,38 @@
           "required": [
             "reversibility"
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority": {
+            "const": "policy"
+          }
+        },
+        "required": [
+          "authority"
+        ]
+      },
+      "then": {
+        "required": [
+          "automation"
+        ],
+        "properties": {
+          "automation": {
+            "required": [
+              "level",
+              "rule",
+              "policy_version",
+              "veto_until"
+            ],
+            "properties": {
+              "level": {
+                "const": 2
+              }
+            }
+          }
         }
       }
     }

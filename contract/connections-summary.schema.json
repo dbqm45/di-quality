@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/connections-summary.schema.json",
-  "title": "Stan połączeń aplikacji z narzędziami zewnętrznymi (kontrakt suity 0.47.0)",
+  "title": "Stan połączeń aplikacji z narzędziami zewnętrznymi (kontrakt suity 0.48.0)",
   "description": "Odpowiedź aplikacji na GET /api/suite/connections?organization=<alias> od konsoli suity (Admin Console, ekran Connections, krok 1b). Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary aplikacja–konsola, \"<timestamp>.<ścieżka z zapytaniem>\")>, okno 5 minut. Bez sekretu aplikacja tej trasy nie ma (404): połączenia należą do aplikacji, a odpowiedź jest dodatkiem w suicie (decyzja DS2). Nigdy tokenu, adresu z tokenem ani treści z narzędzia.",
   "type": "object",
   "additionalProperties": false,

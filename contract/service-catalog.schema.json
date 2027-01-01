@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/service-catalog.schema.json",
-  "title": "Katalog usług i właścicieli organizacji (kontrakt suity 0.47.0)",
+  "title": "Katalog usług i właścicieli organizacji (kontrakt suity 0.48.0)",
   "description": "AN4 (plan budowy suity §3c): jedna lista usług organizacji — usługa → właściciel → zależności → repozytoria. Czytają ją DI Channels (komu wysłać pytanie: N5, „jesteś pytany” z własności), DI Release (lista usług i ich rodzaj) i DI Decision (zatwierdzający dla zmiany w usłudze). Nazwa usługi to ta sama nazwa komponentu co w `applies_to.components` decyzji, więc decyzję przypiętą do komponentu da się połączyć z właścicielem. Osoby tylko z nazwą i identyfikatorem w usłudze tożsamości suity, nigdy z e-mailem (DI3). Zależności i unikalność nazw sprawdza `tools/check_contract.py` (`catalog_problems`), bo JSON Schema ich nie wyraża.",
   "type": "object",
   "additionalProperties": false,
