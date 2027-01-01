@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/ai-inventory.schema.json",
-  "title": "Inwentarz systemów AI organizacji (kontrakt suity 0.47.0)",
+  "title": "Inwentarz systemów AI organizacji (kontrakt suity 0.48.0)",
   "description": "AN15 (plan budowy suity §3c): lista systemów AI organizacji — co działa, gdzie, kto za to odpowiada, w jakiej klasie ryzyka według Aktu o AI i na jakich danych. Jeden wpis to `ai-system` (`$defs.ai_system`). Żyje jako plik w rejestrze DI Decision (obok `service-catalog.yaml`), dopóki nie powstanie DI AI Registry (R1 planu programu), który go przejmie. Systemu w pilotażu ani na produkcji nie ma bez klasy ryzyka, a system zakazany (art. 5) nie może być w użyciu — pilnuje tego schemat. Unikalność identyfikatorów i odwołania do katalogu usług sprawdza `tools/check_contract.py` (`inventory_problems`). Bez treści promptów, kluczy i adresów z sekretami.",
   "type": "object",
   "additionalProperties": false,

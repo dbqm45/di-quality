@@ -1,5 +1,5 @@
 {
-  "version": "0.47.0",
+  "version": "0.48.0",
   "key_pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
   "prefixes": {
     "problem": "PRB",
@@ -99,7 +99,8 @@
       "outcome.assessment",
       "review.sensitive",
       "migration",
-      "incident.response"
+      "incident.response",
+      "policy.gates"
     ],
     "decision_types": [
       {
@@ -179,7 +180,29 @@
         "description": "Reakcja na incydent produkcyjny: wycofanie, naprawa do przodu, wyłączenie flagi albo bez działania",
         "default_level": 3,
         "protected": true
+      },
+      {
+        "decision_type": "policy.gates",
+        "description": "Zmiana polityki bramek (gate-policy.yaml): reguły, ich tryb i włączenie",
+        "default_level": 3,
+        "protected": true
       }
+    ]
+  },
+  "gate_policy": {
+    "note": "DV2 część 2 (0.48.0, decyzje 2, 4 i 6 planu pdi docs/plan-dv2-polityka-bramek.md): bramki, które reguła z gate-policy.yaml może przepuścić po oknie weta, i kategorie oceny `tf risk`, przy których bramka zawsze idzie do człowieka. Progi włączenia reguły: autonomy.lower_when.",
+    "gates": [
+      "B1",
+      "B2",
+      "design-review"
+    ],
+    "human_categories": [
+      "auth",
+      "payments",
+      "schema",
+      "deploy",
+      "spec",
+      "tests-weakened"
     ]
   }
 }

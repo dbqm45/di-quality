@@ -1,0 +1,112 @@
+{
+  "contract_version": "0.48.0",
+  "organization": "acme",
+  "updated_at": "2026-12-31T12:00:00Z",
+  "decision": "DEC-57",
+  "rules": [
+    {
+      "id": "low-risk-intent",
+      "description": "Zmiana tylko w dokumentacji albo zależnościach przechodzi B1 i B2 po czterech godzinach, jeśli decydent jej nie zatrzyma.",
+      "gates": [
+        "B1",
+        "B2"
+      ],
+      "mode": "shadow",
+      "when": {
+        "levels": [
+          "low"
+        ]
+      },
+      "veto_window": "PT4H",
+      "must_stay_human": [
+        {
+          "gate": "B1",
+          "risk": {
+            "level": "high",
+            "items": [
+              {
+                "level": "high",
+                "category": "auth",
+                "file": "src/auth/session.py",
+                "reason": "authentication or permissions"
+              }
+            ],
+            "files": 2,
+            "base": "origin/main"
+          },
+          "why": "uwierzytelnianie zawsze u człowieka"
+        },
+        {
+          "gate": "B3",
+          "risk": {
+            "level": "low",
+            "items": [],
+            "files": 3,
+            "base": "origin/main"
+          },
+          "why": "plan i cele zmiany zawsze u człowieka"
+        },
+        {
+          "gate": "B1",
+          "why": "prośba bez oceny ryzyka"
+        }
+      ]
+    },
+    {
+      "id": "shop-design-review",
+      "description": "Przegląd projektu w sklepie dla zmian o niskim i średnim ryzyku bez nowego modułu.",
+      "gates": [
+        "design-review"
+      ],
+      "mode": "active",
+      "activated": {
+        "decision": "DEC-61",
+        "at": "2026-12-31T12:00:00Z"
+      },
+      "when": {
+        "levels": [
+          "low",
+          "medium"
+        ],
+        "exclude_categories": [
+          "evidence-adr"
+        ],
+        "repos": [
+          "acme/shop"
+        ]
+      },
+      "veto_window": "P1D",
+      "must_stay_human": [
+        {
+          "gate": "design-review",
+          "risk": {
+            "level": "medium",
+            "items": [
+              {
+                "level": "medium",
+                "category": "evidence-adr",
+                "file": "src/retry/",
+                "reason": "a new module without an ADR (is it an architecture decision?)"
+              }
+            ],
+            "files": 4,
+            "base": "origin/main"
+          },
+          "repo": "acme/shop",
+          "why": "nowy moduł bez ADR to decyzja architektoniczna"
+        },
+        {
+          "gate": "design-review",
+          "risk": {
+            "level": "low",
+            "items": [],
+            "files": 3,
+            "base": "origin/main"
+          },
+          "repo": "acme/billing",
+          "why": "inne repozytorium"
+        }
+      ]
+    }
+  ]
+}

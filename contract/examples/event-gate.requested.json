@@ -3,7 +3,7 @@
   "type": "gate.requested",
   "occurred_at": "2026-10-23T10:00:00Z",
   "source": "tf",
-  "contract_version": "0.47.0",
+  "contract_version": "0.48.0",
   "payload": {
     "change": "CHG-12",
     "gate": "B1",

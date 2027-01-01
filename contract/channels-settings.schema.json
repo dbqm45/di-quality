@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/channels-settings.schema.json",
-  "title": "Ustawienia kanałów DI Channels (kontrakt suity 0.47.0)",
+  "title": "Ustawienia kanałów DI Channels (kontrakt suity 0.48.0)",
   "description": "Zasady powiadomień w komunikatorze (AC4): godziny ciszy, zatwierdzający zapasowy, obserwowane kanały i propozycje. Właścicielem jest DI Channels (plik na wolumenie); konsola suity czyta je i zmienia przez GET i PUT /api/suite/channels-settings?organization=<alias> i nie trzyma kopii. Korzeń to ustawienia (`$defs.settings`); `$defs.state` to odpowiedź na GET i PUT, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary DI Channels–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu aplikacja tych tras nie ma (404). Pole ustawione w środowisku aplikacji wygrywa i konsola go nie zmienia. Od 0.43.0 konsola podłącza i odłącza przestrzeń Slacka organizacji (decyzje 1 i 2 planu wielu organizacji DI Channels): POST /api/suite/slack-install?organization=<alias> z treścią `$defs.install_request` daje `$defs.install` (adres instalacji w Slacku, ważny 10 minut, jednorazowy), a DELETE tej samej ścieżki z pustą treścią odłącza przestrzeń podłączoną z konsoli (204; 409 dla przestrzeni ze środowiska aplikacji, 404 bez przestrzeni). Podpis jak dla GET i PUT. POST: 409 z `error`, gdy aplikacja nie ma ustawionej instalacji OAuth; organizacja może jeszcze nie być obsługiwana.",
   "$ref": "#/$defs/settings",
   "$defs": {

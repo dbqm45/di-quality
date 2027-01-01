@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/operating-model.schema.json",
-  "title": "Model operacyjny organizacji (kontrakt suity 0.47.0)",
+  "title": "Model operacyjny organizacji (kontrakt suity 0.48.0)",
   "description": "Kto decyduje przy każdym typie decyzji i kto go zastępuje (N1, plan budowy suity §3b; AC3). Właścicielem jest DI Decision (pdi, `operating-model.yaml` w rejestrze); konsola suity czyta i zmienia go przez API pdi i nie trzyma kopii. Korzeń to model (`$defs.model`); `$defs.state` to odpowiedź pdi na GET i PUT /api/suite/operating-model?organization=<alias>, a `$defs.update` treść PUT. Żądanie: X-DI-Timestamp (sekundy Unix) i X-DI-Signature: v1=<hex HMAC-SHA256(sekret pary pdi–konsola do zapisu, \"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>\")>, okno 5 minut; sekret inny niż do podsumowania połączeń. Bez sekretu pdi tych tras nie ma (404). Poza schematem: zastępca nigdy nie jest decydentem tej samej reguły (reguła typu dziedziczy brakujące pola z domyślnej).",
   "$ref": "#/$defs/model",
   "$defs": {

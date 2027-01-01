@@ -1,0 +1,243 @@
+{
+  "description": "Werdykty reguł polityki bramek (kontrakt 0.48.0, DV2 część 2) dla polityki z examples/gate-policy.json. Każda implementacja (pdi, tf) musi dać dla każdego przypadku wynik `expected`: `pass` (reguła przepuszcza bramkę) albo `human` (bramka u człowieka). Tryb reguły (`shadow`, `active`) nie zmienia werdyktu, tylko jego skutek. Wzorcowa implementacja: tools/check_contract.py (gate_policy_verdict).",
+  "cases": [
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 3,
+        "base": "origin/main"
+      },
+      "expected": "pass",
+      "why": "low, bramka z reguły"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B2",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 3,
+        "base": "origin/main"
+      },
+      "repo": "acme/anything",
+      "expected": "pass",
+      "why": "reguła bez repos: każde repozytorium"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "design-review",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 3,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "bramka spoza reguły"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B3",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 3,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "B3 nigdy"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B5",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 3,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "B5 nigdy"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "expected": "human",
+      "why": "brak oceny"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "low",
+        "items": [],
+        "files": 1
+      },
+      "expected": "human",
+      "why": "ocena bez base"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "medium",
+        "items": [],
+        "files": 5,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "medium poza levels reguły"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "high",
+        "items": [
+          {
+            "level": "high",
+            "category": "auth",
+            "file": "src/auth/session.py",
+            "reason": "authentication or permissions"
+          }
+        ],
+        "files": 2,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "high"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "low",
+        "items": [
+          {
+            "level": "high",
+            "category": "payments",
+            "file": "docs/billing.md",
+            "reason": "payments or billing"
+          }
+        ],
+        "files": 1,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "pozycja high przy poziomie low"
+    },
+    {
+      "rule": "low-risk-intent",
+      "gate": "B1",
+      "risk": {
+        "level": "low",
+        "items": [
+          {
+            "level": "low",
+            "category": "spec",
+            "file": "docs/SPEC.md",
+            "reason": "the specification"
+          }
+        ],
+        "files": 1,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "kategoria spec ze stałej listy suity, nawet na poziomie low"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "design-review",
+      "risk": {
+        "level": "medium",
+        "items": [],
+        "files": 5,
+        "base": "origin/main"
+      },
+      "repo": "acme/shop",
+      "expected": "pass",
+      "why": "medium w repozytorium reguły"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "design-review",
+      "risk": {
+        "level": "medium",
+        "items": [
+          {
+            "level": "medium",
+            "category": "cache",
+            "file": "src/cache/",
+            "reason": "a cache change"
+          }
+        ],
+        "files": 2,
+        "base": "origin/main"
+      },
+      "repo": "ACME/Shop",
+      "expected": "pass",
+      "why": "repozytorium bez wielkości liter, kategoria spoza list"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "design-review",
+      "risk": {
+        "level": "medium",
+        "items": [
+          {
+            "level": "medium",
+            "category": "evidence-adr",
+            "file": "src/retry/",
+            "reason": "a new module without an ADR (is it an architecture decision?)"
+          }
+        ],
+        "files": 4,
+        "base": "origin/main"
+      },
+      "repo": "acme/shop",
+      "expected": "human",
+      "why": "kategoria z exclude_categories"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "design-review",
+      "risk": {
+        "level": "medium",
+        "items": [],
+        "files": 5,
+        "base": "origin/main"
+      },
+      "repo": "acme/billing",
+      "expected": "human",
+      "why": "repozytorium spoza reguły"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "design-review",
+      "risk": {
+        "level": "medium",
+        "items": [],
+        "files": 5,
+        "base": "origin/main"
+      },
+      "expected": "human",
+      "why": "prośba bez repozytorium przy regule z repos"
+    },
+    {
+      "rule": "shop-design-review",
+      "gate": "B1",
+      "risk": {
+        "level": "medium",
+        "items": [],
+        "files": 5,
+        "base": "origin/main"
+      },
+      "repo": "acme/shop",
+      "expected": "human",
+      "why": "bramka spoza reguły"
+    }
+  ]
+}

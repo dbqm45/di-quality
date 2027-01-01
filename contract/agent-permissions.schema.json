@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbqm45/di-contract/contract/agent-permissions.schema.json",
-  "title": "Macierz uprawnień agentów organizacji (kontrakt suity 0.47.0)",
+  "title": "Macierz uprawnień agentów organizacji (kontrakt suity 0.48.0)",
   "description": "AN16 (plan [`plan-an16-uprawnienia-agentow.md`](https://github.com/dbqm45/pdi/blob/main/docs/plan-an16-uprawnienia-agentow.md), decyzje 1–8 z 2026-12-30): co agent może zrobić w każdym systemie organizacji — agent → system → poziom. Właścicielem jest usługa tożsamości suity (DI Identity, przy podmiotach agentów); zmienia ją tylko człowiek z rolą admin w organizacji, a aplikacje i fabryka czytają ją jako ten plik (fabryka zapisuje kopię w `.tf/config/permissions.yaml` przy `tf update`). Słownik działań jest ten sam co `action.kind` i `action.target.system` w `agent-audit-event`. Poziomy rosną: `none` < `read` < `propose` < `execute`. Jak liczy się poziom agenta w systemie: wpis w wierszu agenta; bez niego wpis w wierszu `*`; bez niego `read`. Agent bez własnego wiersza bierze wiersz `*`. Organizacja bez macierzy (404 w usłudze tożsamości, brak kopii w fabryce) działa jak przed AN16. Macierz tylko zaostrza: nie zdejmuje zgód ani blokad, których wymaga polityka repozytorium (`autonomy.operations` fabryki). Unikalność nazw agentów sprawdza `tools/check_contract.py` (`permissions_problems`), bo JSON Schema jej nie wyraża.",
   "type": "object",
   "additionalProperties": false,

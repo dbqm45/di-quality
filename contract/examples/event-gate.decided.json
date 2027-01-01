@@ -3,12 +3,17 @@
   "type": "gate.decided",
   "occurred_at": "2026-10-23T10:00:00Z",
   "source": "pdi",
-  "contract_version": "0.47.0",
+  "contract_version": "0.48.0",
   "payload": {
     "change": "CHG-12",
     "gate": "B1",
     "outcome": "approved",
     "decision": "DEC-42",
-    "artifact_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    "artifact_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "policy": {
+      "rule": "low-risk-intent",
+      "version": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+      "veto_until": "2026-10-23T14:00:00Z"
+    }
   }
 }

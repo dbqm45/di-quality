@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbqm45/pdi/contract/gate-policy.schema.json",
+  "title": "Polityka bramek organizacji (kontrakt suity 0.48.0)",
+  "description": "Reguły „jaka zmiana, jakie bramki” (DV2 część 2, decyzje 1–7 planu pdi docs/plan-dv2-polityka-bramek.md z 2026-12-31). Plik `gate-policy.yaml` w rejestrze decyzji, zmieniany tylko decyzją człowieka typu chronionego `policy.gates`; wersja polityki to SHA-256 pliku z końcami linii LF. Reguła może tylko obniżyć B1, B2 albo design-review do poziomu 2 (automat z wetem): bramka przechodzi po oknie weta, jeśli decydent jej nie zatrzyma. Pozostałe bramki są zawsze u człowieka. Polityka niczego nie blokuje: prośba, której żadna aktywna reguła nie przepuszcza, idzie do człowieka jak dotąd. Zawsze do człowieka idzie też prośba bez oceny ryzyka, z oceną bez `base`, z poziomem `high`, z pozycją `high` albo z kategorią z `contract.json gate_policy.human_categories`, czego żaden plik polityki nie zmienia. Zawieszenia reguł (weto po przejściu, pytanie, którego agent nie zadał) prowadzi odbiorca poza tym plikiem.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "updated_at",
+    "decision",
+    "rules"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "organization": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Alias organizacji w usłudze tożsamości suity; brak = organizacja domyślna odbiorcy."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "decision": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Decyzja człowieka (typ `policy.gates`), która ustaliła tę wersję polityki (DEC-n)."
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/rule"
+      },
+      "description": "Pusta lista = każda bramka u człowieka, jak bez pliku."
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "gates",
+        "mode",
+        "when",
+        "veto_window",
+        "must_stay_human"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Identyfikator reguły, niezmienny w kolejnych wersjach polityki; trafia do `gate.decided.policy.rule`."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "gates": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "B1",
+              "B2",
+              "design-review"
+            ]
+          },
+          "description": "Bramki, które reguła może przepuścić: tylko te z `contract.json gate_policy.gates`."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "shadow",
+            "active"
+          ],
+          "description": "`shadow`: odbiorca liczy werdykt przy każdej prośbie i zapisuje go obok pozycji, bez wpływu na bramkę; `active`: przepuszcza bramkę po oknie weta. Nowa reguła startuje w `shadow`; `active` to osobna decyzja człowieka (`activated`)."
+        },
+        "activated": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "decision",
+            "at"
+          ],
+          "properties": {
+            "decision": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+            },
+            "at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            }
+          },
+          "description": "Decyzja człowieka, która włączyła regułę (wymagana przy `mode: active`). Odbiorca proponuje ją, gdy reguła ma w cieniu co najmniej `autonomy.lower_when.last_decisions` werdyktów „przepuść”, człowiek zatwierdził bez zmian co najmniej `min_unedited_share` z nich i żadna nie była `rejected`."
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "levels"
+          ],
+          "properties": {
+            "levels": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium"
+                ]
+              },
+              "description": "Poziomy `risk.level`, które reguła przepuszcza; `high` nigdy."
+            },
+            "exclude_categories": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": "Kategorie pozycji `risk.items`, przy których reguła oddaje bramkę człowiekowi, ponad stałą listę suity."
+            },
+            "repos": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+                "maxLength": 200
+              },
+              "description": "Repozytoria `owner/name` (bez wielkości liter), których dotyczy reguła; prośba bez repozytorium nie pasuje. Brak pola = każde repozytorium."
+            }
+          }
+        },
+        "veto_window": {
+          "type": "string",
+          "pattern": "^P(?!$)([0-9]+D)?(T(?=[0-9])([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$",
+          "description": "Czas trwania ISO 8601, np. PT4H: do jego końca decydent bramki może wybrać `changes_requested` albo `rejected`, co cofa przejście."
+        },
+        "must_stay_human": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/example"
+          },
+          "description": "Przykłady, których reguła nie może przepuścić; zapis polityki, przy którym któryś by przeszedł, odbiorca odrzuca."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "active"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "activated"
+            ]
+          }
+        }
+      ]
+    },
+    "example": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gate",
+        "why"
+      ],
+      "properties": {
+        "gate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "risk": {
+          "$ref": "#/$defs/risk"
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+          "maxLength": 200
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "description": "Prośba o bramkę (bramka, ocena ryzyka, repozytorium); bez `risk` = prośba bez oceny."
+    },
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level"
+      ],
+      "description": "Ocena ryzyka w kształcie pola `risk` zdarzenia `gate.requested` (event.schema.json); `tools/check_contract.py` pilnuje, że oba kształty są takie same.",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "`high`: uwierzytelnianie i uprawnienia, płatności, schemat bazy i migracje, wdrożenie i sekrety, osłabione testy, zmienione specyfikacje; `low`: tylko dokumentacja albo tylko zależności; `medium`: reszta."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "level",
+              "category",
+              "reason"
+            ],
+            "properties": {
+              "level": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "description": "np. auth, payments, schema, deploy, spec, tests-weakened, evidence-adr"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            }
+          },
+          "description": "Co w zmianie daje ten poziom: obszar, plik i powód."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Liczba zmienionych plików, z których policzono ocenę."
+        },
+        "base": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Gałąź albo commit, względem którego liczono różnicę."
+        }
+      }
+    }
+  }
+}

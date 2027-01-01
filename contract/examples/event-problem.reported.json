@@ -3,7 +3,7 @@
   "type": "problem.reported",
   "occurred_at": "2026-12-06T09:30:00Z",
   "source": "di-channels",
-  "contract_version": "0.47.0",
+  "contract_version": "0.48.0",
   "payload": {
     "kind": "problem",
     "category": "bug",
