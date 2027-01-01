@@ -72,6 +72,22 @@ strony do przełącznika (`APP_URL_DI_QUALITY`) i role `di-identity:applications
 (`CI_SUITE_CRITERIA_CLIENTS`, domyślnie `di-quality`). `compose.yaml` i `Caddyfile` w tym repo służą do
 uruchomienia usługi osobno na jednej maszynie.
 
+### Usunięcie organizacji
+
+Usunięcie organizacji suity (krok 4 planu `docs/plan-usuwanie-organizacji.md` w dbqm45/pdi) wykonuje tylko operator
+suity, w kontenerze usługi, po zamrożeniu organizacji w DI Identity (`org freeze`):
+
+```bash
+node src/db/delete-organization-cli.ts acme --dry-run          # same liczby
+node src/db/delete-organization-cli.ts acme --confirm acme
+```
+
+Polecenie usuwa projekty organizacji razem z tokenami wysyłki (`dqu_…` przestają działać), przebiegami, plikami,
+wynikami, historią i odrzuconymi propozycjami, a także jej token DI Definition. Sesja z rolami tylko w tej organizacji
+się kończy, a sesja z rolami także gdzie indziej traci tylko tę organizację. Polecenie wypisuje jedną linię JSON
+z liczbami (bez nazw i danych), odmawia organizacji domyślnej (`SUITE_ORGANIZATION` musi być ustawione) i można je
+uruchomić ponownie. Kody wyjścia: 0 gotowe, 2 odmowa.
+
 ## Czego wersja 0.1.5 nie robi (świadomie)
 
 - Nie przechowuje dowodów (zrzutów ekranu, śladów Playwrighta): w raporcie widać ich opis, ale nie same pliki.

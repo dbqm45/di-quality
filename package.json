@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.ts",
     "migrate": "node --env-file-if-exists=.env src/db/migrate-cli.ts",
+    "delete-organization": "node --env-file-if-exists=.env src/db/delete-organization-cli.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "lint:commit": "node scripts/check-commit-message.ts",
