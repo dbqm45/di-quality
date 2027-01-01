@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Entries are written by `npm run release` from Conventional Commits (RELEASING.md).
 
+## [0.2.4] - 2027-01-01
+
+### Added
+
+- **server:** add operator command deleting a suite organization (#20)
+
 ## [0.2.3] - 2027-01-01
 
 ### Fixed
