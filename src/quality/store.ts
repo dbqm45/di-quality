@@ -160,6 +160,21 @@ export interface QualityStore {
   setDefinitionToken(organization: string, sealed: string, by: string, now: Date): Promise<void>;
   /** Removes it; false when there was none. */
   removeDefinitionToken(organization: string): Promise<boolean>;
+  /**
+   * Deletes an organization's projects (their upload tokens, runs with their files and results, history and ignored
+   * proposals by cascade) and its DI Definition token; with `dryRun` only counts them. The suite operator's removal
+   * of an organization (src/db/delete-organization-cli.ts).
+   */
+  deleteOrganization(organization: string, dryRun: boolean): Promise<RemovedOrganization>;
+}
+
+/** What deleteOrganization removed, or would remove. */
+export interface RemovedOrganization {
+  projects: number;
+  tokens: number;
+  executions: number;
+  events: number;
+  definitionTokens: number;
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -319,6 +334,22 @@ export function memoryQualityStore() {
     },
     async removeDefinitionToken(organization) {
       return definitionTokens.delete(organization);
+    },
+    async deleteOrganization(organization, dryRun) {
+      const ids = new Set(projects.filter((p) => p.organization === organization).map((p) => p.id));
+      const mine = (x: { projectId: number }) => ids.has(x.projectId);
+      const removed = {
+        projects: ids.size,
+        tokens: tokens.filter(mine).length,
+        executions: executions.filter(mine).length,
+        events: events.filter(mine).length,
+        definitionTokens: definitionTokens.has(organization) ? 1 : 0,
+      };
+      if (dryRun) return removed;
+      for (const id of ids) await store.deleteProject(id);
+      for (let i = ignored.length - 1; i >= 0; i--) if (mine(ignored[i]!)) ignored.splice(i, 1);
+      definitionTokens.delete(organization);
+      return removed;
     },
     async ignores(projectId) {
       return ignored.filter((i) => i.projectId === projectId).sort((a, b) => b.ignoredAt.getTime() - a.ignoredAt.getTime()).map(({ projectId: _p, ...i }) => i);
@@ -663,6 +694,24 @@ export function postgresQualityStore(pool: pg.Pool): QualityStore {
     async removeDefinitionToken(organization) {
       const { rowCount } = await pool.query('DELETE FROM definition_tokens WHERE organization = $1', [organization]);
       return (rowCount ?? 0) > 0;
+    },
+    async deleteOrganization(organization, dryRun) {
+      return inTransaction(pool, async (c) => {
+        const { rows } = await c.query<Record<keyof RemovedOrganization, string>>(
+          `SELECT (SELECT count(*) FROM projects WHERE organization = $1) AS projects,
+                  (SELECT count(*) FROM upload_tokens t JOIN projects p ON p.id = t.project_id WHERE p.organization = $1) AS tokens,
+                  (SELECT count(*) FROM executions e JOIN projects p ON p.id = e.project_id WHERE p.organization = $1) AS executions,
+                  (SELECT count(*) FROM project_events v JOIN projects p ON p.id = v.project_id WHERE p.organization = $1) AS events,
+                  (SELECT count(*) FROM definition_tokens WHERE organization = $1) AS "definitionTokens"`,
+          [organization],
+        );
+        const r = rows[0]!;
+        const removed = { projects: Number(r.projects), tokens: Number(r.tokens), executions: Number(r.executions), events: Number(r.events), definitionTokens: Number(r.definitionTokens) };
+        if (dryRun) return removed;
+        await c.query('DELETE FROM projects WHERE organization = $1', [organization]);
+        await c.query('DELETE FROM definition_tokens WHERE organization = $1', [organization]);
+        return removed;
+      });
     },
     async ignores(projectId) {
       const { rows } = await pool.query<{ kind: ProposalKind; subject: string; reason: string; ignored_by: string; ignored_at: Date }>(

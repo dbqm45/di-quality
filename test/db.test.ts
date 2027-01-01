@@ -9,7 +9,7 @@ import { MIGRATIONS, runMigrations } from '../src/db/migrate.ts';
 import { parseUpload } from '../src/quality/model.ts';
 import { runRetention, runRetentionLocked, RETENTION_LOCK } from '../src/quality/retention.ts';
 import { ConflictError, memoryQualityStore, postgresQualityStore, type QualityStore } from '../src/quality/store.ts';
-import { currentOrg, postgresSessionStore } from '../src/web/sessions.ts';
+import { currentOrg, memorySessionStore, postgresSessionStore, type SessionStore } from '../src/web/sessions.ts';
 import { results, upload } from './quality-fixtures.ts';
 
 // Runs against a real Postgres when TEST_DATABASE_URL is set (CI sets it); skipped otherwise. The store's rules are run
@@ -192,6 +192,8 @@ test('the Postgres store keeps the rules', { skip }, async () => {
     await storyRules(store);
     await definitionTokenRules(store);
     await trustRules(store);
+    await organizationRemovalRules(store);
+    await sessionRemovalRules(postgresSessionStore(pool));
   } finally {
     await pool.end();
   }
@@ -206,7 +208,55 @@ test('the memory store keeps the same rules', async () => {
   await storyRules(store);
   await definitionTokenRules(store);
   await trustRules(store);
+  await organizationRemovalRules(store);
+  await sessionRemovalRules(memorySessionStore());
 });
+
+/** The operator's removal of an organization: its projects with everything in them and its token; others stay. */
+async function organizationRemovalRules(store: QualityStore) {
+  const at = new Date('2026-12-28T10:00:00.000Z');
+  const mine = await store.createProject({ organization: 'initech', slug: 'shop', name: 'Shop', createdBy: 'Ola' }, at);
+  await store.createProject({ organization: 'initech', slug: 'api', name: 'API', createdBy: 'Ola' }, at);
+  const kept = await store.createProject({ organization: 'umbrella', slug: 'shop', name: 'Shop', createdBy: 'Jan' }, at);
+  for (const project of [mine, kept]) {
+    await store.createToken(project.id, { hash: `rm-${project.id}`, label: 'CI', createdBy: 'Ola', expiresAt: new Date(at.getTime() + DAY) }, at);
+    const grant = (await store.tokenGrant(`rm-${project.id}`, at))!;
+    const u = parseUpload(upload({ id: 'rm-run' }));
+    await store.saveExecution(grant, u.record, u.files, u.criteria, u.cases, at);
+    await store.ignoreProposal(project.id, { kind: 'always_cancelled', subject: 'login.ok', reason: 'flaky', ignoredBy: 'Ola' }, at);
+    await store.setDefinitionToken(project === mine ? 'initech' : 'umbrella', 'v1.a.b.c', 'Ola', at);
+  }
+  // Events: two projects created, a token, a run received, a proposal ignored.
+  const expected = { projects: 2, tokens: 1, executions: 1, events: 5, definitionTokens: 1 };
+  assert.deepEqual(await store.deleteOrganization('initech', true), expected);
+  assert.equal((await store.projects('initech')).length, 2, 'a dry run deletes nothing');
+  assert.deepEqual(await store.deleteOrganization('initech', false), expected);
+  assert.deepEqual(await store.projects('initech'), []);
+  assert.equal(await store.definitionToken('initech'), null);
+  assert.equal(await store.tokenGrant(`rm-${mine.id}`, at), null, "the organization's upload token stops working");
+  assert.equal(await store.run(mine.id, 'rm-run'), null);
+  assert.equal((await store.run(kept.id, 'rm-run'))!.id, 'rm-run', "another organization's run stays");
+  assert.equal((await store.ignores(kept.id)).length, 1);
+  assert.notEqual(await store.definitionToken('umbrella'), null);
+  assert.deepEqual(await store.deleteOrganization('initech', false), { projects: 0, tokens: 0, executions: 0, events: 0, definitionTokens: 0 }, 'again: nothing');
+}
+
+/** Sessions: one with roles only in the organization ends, one with others loses them, others are untouched. */
+async function sessionRemovalRules(sessions: SessionStore) {
+  const expiresAt = new Date(Date.now() + 60_000);
+  const base = { sub: 's', name: 'N', csrf: 'c', expiresAt };
+  await sessions.save('rm-only', { ...base, roles: { initech: ['admin'] }, organization: 'initech' });
+  await sessions.save('rm-both', { ...base, roles: { initech: ['viewer'], umbrella: ['editor'] }, organization: 'initech' });
+  await sessions.save('rm-other', { ...base, roles: { umbrella: ['viewer'] }, organization: null });
+  assert.deepEqual(await sessions.removeOrganization('initech', true), { sessionsEnded: 1, sessionsNarrowed: 1 });
+  assert.notEqual(await sessions.get('rm-only', new Date()), null, 'a dry run ends nothing');
+  assert.deepEqual(await sessions.removeOrganization('initech', false), { sessionsEnded: 1, sessionsNarrowed: 1 });
+  assert.equal(await sessions.get('rm-only', new Date()), null);
+  const both = (await sessions.get('rm-both', new Date()))!;
+  assert.deepEqual([both.roles, both.organization, currentOrg(both)], [{ umbrella: ['editor'] }, null, 'umbrella']);
+  assert.deepEqual((await sessions.get('rm-other', new Date()))!.roles, { umbrella: ['viewer'] });
+  assert.deepEqual(await sessions.removeOrganization('initech', false), { sessionsEnded: 0, sessionsNarrowed: 0 });
+}
 
 /** An organization's sealed DI Definition token: one per organization, replaced in place, removed on its own. */
 async function definitionTokenRules(store: QualityStore) {
